@@ -3896,6 +3896,163 @@ test('#1836 Tab in search moves focus without indenting a retained outline selec
   assert.notEqual(await pg.evaluate(() => document.activeElement.id), 'search-box');
 });
 
+// "milk" selected in the open point, and the toolbar entered with Alt+F10. Needs an open point.
+async function armToolbar(pg) {
+  await pg.evaluate(() => {
+    root.children[0].text = 'Buy milk now';
+    const c = document.querySelector('.node-content[data-editing]');
+    c.innerHTML = editModeHTML(root.children[0]); setCaretByOffset(c, 4);
+  });
+  await settle(pg);
+  for (let i = 0; i < 4; i++) await pg.keyboard.press('Shift+ArrowRight');
+  await settle(pg);
+  await pg.keyboard.press('Alt+F10');
+  assert.deepEqual(await toolbarState(pg), { active: ['Bold'], sel: 'milk', texts: ['Buy milk now'] }, 'precondition: the toolbar has the keys');
+}
+const toolbarState = pg => pg.evaluate(() => ({
+  active: [...document.querySelectorAll('#sel-tb .kb-active')].map(el => el.getAttribute('aria-label')),
+  sel: String(getSelection()), texts: root.children.map(n => n.text),
+}));
+async function openToolbarLink(pg, key) {
+  await armToolbar(pg);
+  for (let i = 0; i < 12 && (await toolbarState(pg)).active[0] !== 'Link'; i++) await pg.keyboard.press('ArrowRight');
+  assert.deepEqual((await toolbarState(pg)).active, ['Link']);
+  await pg.keyboard.press(key); await settle(pg);
+}
+
+test('#1836 synthetic IME keys on the active selection toolbar stay with the IME', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  const bad = [];
+  for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+    for (const key of ['Enter', ' ', 'Escape', 'ArrowRight']) {
+      await armToolbar(pg);
+      const allowed = await pg.evaluate(init => document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })), { key, ...flags });
+      await settle(pg);
+      const { sel, texts } = await toolbarState(pg);
+      if (!allowed || sel !== 'milk' || texts.join('|') !== 'Buy milk now') bad.push({ key, ...flags, allowed, sel, texts });
+    }
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 Link from the keyboard toolbar opens one dialog, which then owns its keys', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  const dialog = () => pg.evaluate(() => ({
+    open: ioBack.classList.contains('on'), focus: document.activeElement.id,
+    url: document.getElementById('io-fld-url')?.value, label: document.getElementById('io-fld-text')?.value,
+    refused: ioCard.querySelectorAll('[aria-invalid="true"], .io-refusal-general').length,
+  }));
+  const opened = { open: true, focus: 'io-fld-url', url: '', label: 'milk', refused: 0 };
+  for (const key of ['Enter', ' ']) {
+    await openToolbarLink(pg, key);
+    assert.deepEqual(await dialog(), opened, `${JSON.stringify(key)} opens the dialog and is not also typed or submitted there`);
+    await pg.keyboard.press('Alt+F10'); await settle(pg);
+    assert.deepEqual(await dialog(), opened, 'Alt+F10 in the dialog stays there');
+    assert.deepEqual((await toolbarState(pg)).active, [], 'and does not wake the toolbar behind it');
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.equal((await dialog()).open, false, 'one Escape closes the dialog');
+    assert.equal(await pg.evaluate(() => document.activeElement.matches('.node-content[data-editing]')), true, 'and the point is still open');
+    assert.deepEqual((await toolbarState(pg)).texts, ['Buy milk now']);
+  }
+  await openToolbarLink(pg, 'Enter');
+  await pg.keyboard.type('https://example.com');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal((await dialog()).open, false);
+  assert.deepEqual((await toolbarState(pg)).texts, ['Buy [milk](https://example.com) now'], 'one link, and Enter split no point');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 cancelling the toolbar link dialog returns the caret to the selected words', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await openToolbarLink(pg, 'Enter');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  const at = await pg.evaluate(() => {
+    const c = document.activeElement;
+    return c.matches('.node-content[data-editing]') ? getCaretOffset(c) : null;
+  });
+  assert.ok(at >= 4 && at <= 8, `the caret belongs at "milk" (4 to 8), got ${at}`);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 synthetic Alt+F10 behind a window leaves the selection toolbar idle', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await blankWithCaret(pg);
+  await armToolbar(pg);
+  // Simulate the instant a window covers the selection, before its deferred focus.
+  const state = await pg.evaluate(() => {
+    const point = document.activeElement;
+    endSelTbKbd();
+    openDiceDialog({ title: 'Dice', onResult() {} });
+    const ready = selTb.classList.contains('on') && !!point.closest('#outline') && ioBack.classList.contains('on');
+    point.dispatchEvent(new KeyboardEvent('keydown', { key: 'F10', altKey: true, bubbles: true, cancelable: true }));
+    return [ready, selTb.querySelectorAll('.kb-active').length, ioCard.contains(document.activeElement)];
+  });
+  assert.deepEqual(state, [true, 0, true]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 Schedule Escape leaves the calendar before the dialog', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openDueDateDialog(root.children[0].id));
+  await settle(pg);
+  await pg.keyboard.press('ArrowDown'); await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.matches('.cal-day')), true);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), ioCard.contains(document.activeElement),
+    document.activeElement.matches('input')]), [true, true, true]);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal(await pg.evaluate(() => ioBack.classList.contains('on')), false);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 right-click pill dismissal never rolls or leaves the zoomed point', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const parent = mkNode('Parent'), child = mkNode('Roll {2d6}');
+    promoteInlineShorthand(child); parent.children = [child]; root.children = [parent];
+    buildIndex(root, null); markDirty(); zoomTo(parent.id);
+  });
+  await settle(pg);
+  const read = () => pg.evaluate(() => [zoomRoot.id, root.children[0].children[0].dice, undoStack.length, bpop.classList.contains('on')]);
+  const before = await read();
+  assert.equal(await pg.evaluate(() => zoomRoot.id === root.children[0].id), true);
+  for (const key of ['Enter', 'Space', 'Escape']) {
+    await pg.locator('.dice-roll').first().click({ button: 'right' });
+    await waitFn(pg, () => bpop.classList.contains('on') && bpop.dataset.pill === '1');
+    await pg.keyboard.press(key); await settle(pg);
+    assert.deepEqual(await read(), before, key);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 a key consumed by the focused control runs no outline command', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const bad = [];
+  for (const key of ['Tab', 'Shift+ArrowDown', 'Control+d', 'Control+x', 'Control+z', 'Control+Shift+s', 'Control+Shift+Backspace', 'Control+Shift+i']) {
+    await behindWindow(pg, null, { selected: true, focus: null });
+    const was = await outlineNow(pg);
+    await pg.evaluate(() => {
+      window.consumed = 0;
+      window.consumer?.abort(); window.consumer = new AbortController();   // focus can be on <body>, which outlives the render
+      document.activeElement.addEventListener('keydown', e => {
+        if (/^(Control|Shift)$/.test(e.key)) return;
+        e.preventDefault(); window.consumed++;
+      }, { signal: window.consumer.signal });
+    });
+    await pg.keyboard.press(key); await settle(pg);
+    assert.equal(await pg.evaluate(() => window.consumed), 1, `precondition: ${key} was consumed once`);
+    const now = await outlineNow(pg);
+    if (now !== was) bad.push(`${key}: ${was} -> ${now}`);
+  }
+  assert.deepEqual(bad, []);
+  assert.deepEqual(pageErrors, []);
+});
+
 // 22. #1467 — a base cell must edit its SOURCE, not the internal token.
 // Driven because all three claims are about what the cell shows and what survives a focus cycle,
 // and the dangerous one is invisible in source: the authored focusout ALWAYS writes the cell back,
