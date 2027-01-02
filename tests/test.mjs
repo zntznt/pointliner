@@ -15412,6 +15412,13 @@ test('saved searches: toOpml emits the head element only when non-empty', () => 
   assert.ok(xml.includes('\\&quot;exact phrase\\&quot;'), 'JSON content not ex()-escaped');
 });
 
+test('search actions: pending timer and bookmark restore wiring', () => {
+  assert.ok(fnBody(_src, 'cancelPendingSearch').includes('searchDebounce = null;'));
+  assert.ok(fnBody(_src, 'applySearch').includes('cancelPendingSearch();'));
+  assert.ok(fnBody(_src, 'applyEntry').includes('entry.apply(entry[dir]);'));
+  assert.ok(fnBody(_src, 'adoptDoc').includes("dispatchEvent(new Event('searchrestore'))"));
+});
+
 test('saved searches: UI wiring + parse-side present (src pins)', () => {
   // serialize + parse land in the same change (the OPML invariant); the head-config
   // helpers (F6) carry both sides — serialize via headEl, parse via headJSONArray
@@ -32607,9 +32614,9 @@ test('#1111 linkText — the default emit is byte-identical, so nine other sinks
 const _fix2 = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 test('#803 wiring: focus is synchronous when the row exists; rAF only as fallback', () => {
   assert.ok(_fix2.includes('function _focusNodeGo'), 'shared focus body missing');
-  assert.match(_fix2, /function focusNode\(id\) \{ _focusNodeGo\(id, null\); \}/, 'focusNode must delegate');
+  assert.match(_fix2, /function focusNode\(id, options\) \{ _focusNodeGo\(id, null, options\); \}/, 'focusNode must delegate');
   assert.match(_fix2, /function focusNodeAtOffset\(id, offset\) \{ _focusNodeGo\(id, offset\); \}/, 'focusNodeAtOffset must delegate');
-  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
+  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(options\?\.mountNow \|\| document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
 });
 test('#809 wiring: evalCheck consults aggHasSkippedValues before evaluating', () => {
   assert.match(_fix2, /function evalCheck[\s\S]{0,900}aggHasSkippedValues\(node, raw\)\) return 'error'/, 'skipped-value guard missing from evalCheck');
@@ -41222,7 +41229,7 @@ test('a split and a join record the typing, close the point, then take their und
     assert.ok(at > blur, `${name}: a pill the blur makes must be a step of its own, under the snapshot`);
     assert.doesNotMatch(body.slice(0, blur), /pushUndo\(/, `${name}: and no snapshot is taken first`);
   }
-  assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(snapshot\(openId\)\)/);
+  assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(savedSearchEdit \?\? snapshot\(openId\)\)/);
 });
 test('a structural key closes the open point before it takes its undo snapshot', () => {
   const close = fnBody(_src, 'closeThenPushUndo');
