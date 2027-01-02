@@ -3668,16 +3668,23 @@ test('inline keyboard: undo cancelled @date then retype @ at the same offset', {
 });
 
 async function adoptInlineCopy(pg, text) {
-  const ids = await pg.evaluate(text => {
+  const { ids, freshSession } = await pg.evaluate(text => {
     const old = ensureDocId(root), id = root.children[0].id;
+    const previous = document.activeElement.caretDocument;
     const copy = mkRoot();
     copy.children = [Object.assign(mkNode(text), { id }), mkNode('Other')];
     ensureDocId(copy);
     adoptDoc(copy);
     focusNodeAtOffset(id, 0);
-    return [old, root.docId, id, root.children[0].id];
+    const current = document.activeElement.caretDocument;
+    return {
+      ids: [old, root.docId, id, root.children[0].id],
+      freshSession: previous != null && current != null && previous !== current,
+    };
   }, text);
   await settle(pg);
+  // Clearing history alone can mask a stale document identity.
+  assert.equal(freshSession, true, 'adoption must renew the editor session');
   assert.notEqual(ids[0], ids[1]);
   assert.equal(ids[2], ids[3]);
   assert.deepEqual(await inlineHistory(pg), [[text, 'Other'], 0, 0]);
