@@ -65,9 +65,14 @@ editBar.addEventListener('focusout', e => {
   if (!barEdit || editBar.contains(e.relatedTarget)) return;
   const { content, finishBlur } = barEdit;
   barEdit = null;
-  if (content !== e.relatedTarget && content.isConnected && content.dataset.editing) finishBlur();
+  if (content !== e.relatedTarget && content.isConnected && content.dataset.editing) {
+    finishBlur();
+    requestAnimationFrame(updateEditBar);
+  }
 });
 editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
+editBar.addEventListener('pointerdown', e => e.preventDefault());
+editBar.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   const activate = () => {
@@ -86,7 +91,7 @@ function ebBtn(elId, fn) {
         after.dataset.id === before.dataset.id) setCaretByOffset(after, offset);
   };
   let press = null;
-  el.addEventListener('pointerdown', e => { e.preventDefault(); press = e; });
+  el.addEventListener('pointerdown', e => { press = e; });
   el.addEventListener('pointerup', e => {
     if (press?.pointerId !== e.pointerId) return;
     const start = press;
@@ -97,7 +102,6 @@ function ebBtn(elId, fn) {
     activate();
   });
   el.addEventListener('pointercancel', e => { if (press?.pointerId === e.pointerId) press = null; });
-  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
   el.addEventListener('click', e => { if (e.detail === 0) activate(); }); // native keyboard and assistive activation only
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
