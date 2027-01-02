@@ -3089,17 +3089,245 @@ test('the first-pill tip does not congratulate an empty total, and still greets 
   await pg.close();
 });
 
+const openBudgetTotal = (pg, v) => pg.evaluate(v => {
+  verbosity = v;
+  adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
+    '<outline text="Budget {= sum(cost)}"><outline text="Rent {prop cost: 1200} {prop hours: 3}"/>' +
+    '<outline text="Food {prop cost: 300} {prop hours: 2}"/></outline></body></opml>'));
+  promoteLoadedShorthand(root); zoomRoot.home(); render();
+  const n = root.children[0]; editMath(n, n.math[0].key);
+}, v);
+
+// Capture claims a trusted key without stopping it. The other two cases stress routing only:
+// dispatchEvent neither runs an IME nor opens the OS picker or performs native Tab traversal.
+async function protectedFormKeys(pg, target, keys = ['Enter', 'Escape']) {
+  await target.focus();
+  const handle = await target.elementHandle();
+  const state = () => handle.evaluate(el => ({
+    focused: document.activeElement === el, open: ioBack.classList.contains('on'),
+    fields: [...ioCard.querySelectorAll('.io-field input, .io-field textarea, .io-field select')]
+      .map(f => [f.id, f.value, f.checked, f.getAttribute('aria-invalid')]),
+    refusal: ioCard.querySelector('.io-refusal')?.textContent,
+    drafts: JSON.stringify(_insertDrafts), steps: undoStack.length, validations: window.diceValidations,
+  }));
+  const before = await state();
+  assert.ok(before.open && before.focused);
+  for (const chord of keys) {
+    const key = chord.split('+').at(-1);
+    const init = { key, ctrlKey: chord.includes('Control+'), metaKey: chord.includes('Meta+'), shiftKey: chord.includes('Shift+') };
+    await pg.evaluate(key => {
+      function claim(e) {
+        if (e.key !== key) return;
+        document.removeEventListener('keydown', claim, true);
+        e.preventDefault();
+      }
+      document.addEventListener('keydown', claim, true);
+    }, key);
+    await pg.keyboard.press(chord);
+    assert.deepEqual(await state(), before, 'capture claimed ' + chord);
+    for (const flags of [{ isComposing: true }, { keyCode: 229 }]) {
+      const free = await target.evaluate((el, init) => el.dispatchEvent(
+        new KeyboardEvent('keydown', { ...init, bubbles: true, cancelable: true })), { ...init, ...flags });
+      assert.equal(free, true, JSON.stringify(flags) + ' must not consume ' + chord);
+      assert.deepEqual(await state(), before, JSON.stringify(flags) + ' ' + chord);
+    }
+  }
+}
+
+test('#1836 shared forms: text refuses once, restores only matching raw drafts and clears on success', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.rolls = []; window.refusals = 0; window.diceValidations = 0;
+    const open = openInsertDialog;
+    openInsertDialog = opts => open({ ...opts, validate: v => { window.diceValidations++; return opts.validate(v); } });
+    const refuse = refuseDialogSave;
+    refuseDialogSave = (...args) => { window.refusals++; return refuse(...args); };
+  });
+  const open = async expr => {
+    await pg.evaluate(expr => openDiceDialog({ title: 'Dice', expr, onResult: r => window.rolls.push(r.expr) }), expr);
+    await settle(pg);
+  };
+  const field = pg.locator('#io-fld-expr');
+  await open('2d6');
+  await field.fill('bad roll');
+  await protectedFormKeys(pg, field, ['Tab', 'Shift+Tab', 'Enter', 'Escape']);
+  assert.equal(await pg.evaluate(() => window.refusals), 0);
+  await pg.keyboard.press('Enter');
+  assert.equal(await pg.evaluate(() => window.refusals), 1);
+  assert.match(await pg.textContent('.io-refusal'), /Not saved/);
+  await field.fill('  3d8  ');
+  assert.equal(await pg.locator('.io-refusal').count(), 0);
+  await protectedFormKeys(pg, field);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await open('2d6');
+  assert.equal(await field.inputValue(), '  3d8  ');
+  await pg.getByRole('button', { name: 'Cancel', exact: true }).click(); await settle(pg);
+  await open('1d4');
+  assert.equal(await field.inputValue(), '1d4');
+  await field.fill('  4d6  ');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await open('1d4');
+  assert.equal(await field.inputValue(), '  4d6  ');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => window.rolls), ['4d6']);
+  await open('1d4');
+  assert.equal(await field.inputValue(), '1d4');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+async function tableForm(pg) {
+  await pg.evaluate(() => {
+    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>F</title></head><body>' +
+      '<outline text="## Crops"><outline text="Kale {prop beds: 4}"/><outline text="Chard {prop beds: 2}"/></outline></body></opml>'));
+    render();
+  });
+  await settle(pg);
+  await pg.locator('.addrow-affordance').filter({ hasText: '+ Table view' }).click();
+  await settle(pg);
+  await pg.locator('.mt-qbase-head').first().press('Enter'); await settle(pg);
+}
+
+test('#1836 shared forms: table single checkbox toggles scope and submits once', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await tableForm(pg);
+  const box = pg.locator('#io-fld-inList');
+  assert.equal(await box.isChecked(), true);
+  const steps = await pg.evaluate(() => undoStack.length);
+  await pg.fill('#io-fld-expr', 'Kale');
+  await protectedFormKeys(pg, box);
+  await pg.keyboard.press('Space');
+  assert.equal(await box.isChecked(), false);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].children[0].qbase.scope, undoStack.length]), [undefined, steps + 1]);
+  assert.equal(await pg.evaluate(() => document.activeElement.matches('.mt-qbase-head')), true);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: grouped checks update columns, preview and one undo step', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await tableForm(pg);
+  const box = pg.getByRole('checkbox', { name: 'beds', exact: true });
+  const cols = pg.locator('#io-fld-cols');
+  const model = () => pg.evaluate(() => [root.children[0].children[0].qbase.cols.map(c => c.field), undoStack.length]);
+  const [fields, steps] = await model();
+  assert.ok(fields.includes('beds'));
+  await protectedFormKeys(pg, box);
+  await pg.keyboard.press('Space');
+  assert.doesNotMatch(await cols.inputValue(), /beds/i);
+  assert.doesNotMatch(await pg.textContent('#io-fld-cols + .io-preview'), /beds/i);
+  assert.deepEqual(await model(), [fields, steps]);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await model(), [fields.filter(k => k !== 'beds'), steps + 1]);
+  await pg.keyboard.press('ControlOrMeta+z'); await settle(pg);
+  assert.deepEqual(await model(), [fields, steps]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: table textarea keeps newline and saves with Control or Meta', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await tableForm(pg);
+  const cols = pg.locator('#io-fld-cols');
+  for (const mod of ['Control', 'Meta']) {
+    await cols.fill('Title: title');
+    await pg.keyboard.press('Enter');
+    assert.equal(await cols.inputValue(), 'Title: title\n');
+    await pg.keyboard.type(mod);
+    await protectedFormKeys(pg, cols, ['Escape', mod + '+Enter']);
+    await pg.keyboard.press(mod + '+Enter'); await settle(pg);
+    assert.equal(await pg.evaluate(() => document.activeElement.matches('.mt-qbase-head')), true);
+    assert.deepEqual(await pg.evaluate(() => root.children[0].children[0].qbase.cols.map(c => c.field)), ['title', mod]);
+    if (mod === 'Control') { await pg.keyboard.press('Enter'); await settle(pg); }
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: closed roll-up select keeps its backing formula until intentional Enter', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await openBudgetTotal(pg, 'guided'); await settle(pg);
+  const pick = pg.locator('#io-fld-rollkey');
+  await pick.press('ArrowDown');
+  assert.equal(await pick.inputValue(), 'hours');
+  assert.equal(await pg.inputValue('#io-fld-expr'), 'sum(hours)');
+  assert.match(await pg.textContent('#io-card > .io-preview'), /=\s*5\b/);
+  await protectedFormKeys(pg, pick);
+  assert.equal(await pg.evaluate(() => root.children[0].math[0].expr), 'sum(cost)');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[0].math[0].expr), 'sum(hours)');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: All Commands keeps protected keys local and returns to search', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[0].id, 0); launchBuilder(); });
+  await settle(pg); await pg.keyboard.type('dice');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  const field = pg.locator('.builder-pane #io-fld-expr');
+  await field.fill('3d8');
+  await protectedFormKeys(pg, field, ['Shift+Tab', 'Tab', 'Escape', 'Enter']);
+  await pg.keyboard.press('Shift+Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.matches('.builder-item.active')), true);
+  await pg.keyboard.press('Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'io-fld-expr');
+  await pg.keyboard.press('Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.textContent.trim()), 'Cancel');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.matches('.builder-search')), true);
+  assert.equal(await pg.evaluate(() => root.children[0].text), '');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await field.inputValue(), '3d8');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.matches('.builder-search')), true);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[0].text), '{3d8}');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: chip activation preserves the caret and native Tab order', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => openDiceDialog({ title: 'Dice', expr: '2d6', onResult() {} }));
+  await settle(pg);
+  const chip = pg.getByRole('button', { name: '+1', exact: true });
+  const field = pg.locator('#io-fld-expr');
+  await protectedFormKeys(pg, chip, [' ', 'Enter']);
+  for (const [i, key] of ['Enter', 'Space', 'click'].entries()) {
+    if (key === 'click') await chip.click(); else await chip.press(key);
+    assert.deepEqual(await field.evaluate(f => [f.value, f.selectionStart, f.selectionEnd, f === document.activeElement]),
+      ['2d6+' + (i + 1), 5, 5, true]);
+  }
+  await pg.keyboard.press('Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.textContent), 'd4');
+  await pg.keyboard.press('Shift+Tab');
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'io-fld-expr');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#1836 shared forms: touch chip and submit act once', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  await pg.evaluate(() => {
+    window.rolls = [];
+    openDiceDialog({ title: 'Dice', expr: '2d6', onResult: r => window.rolls.push(r.expr) });
+  });
+  await settle(pg);
+  await pg.getByRole('button', { name: '+1', exact: true }).tap();
+  assert.equal(await pg.inputValue('#io-fld-expr'), '2d6+1');
+  await pg.getByRole('button', { name: 'Roll', exact: true }).tap();
+  assert.deepEqual(await pg.evaluate(() => window.rolls), ['2d6+1']);
+  assert.deepEqual(pageErrors, []);
+  await touchCtx.close();
+});
+
 // #1937: in Guided, a total from the doors is edited through "What to add up", the formula behind a disclosure.
 test('#1937 Guided edits a total through a picker without showing the formula; Standard is unchanged', { skip: skip() }, async () => {
   const pg = await fresh();
-  const open = v => pg.evaluate(v => {
-    verbosity = v;
-    adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>N</title></head><body>' +
-      '<outline text="Budget {= sum(cost)}"><outline text="Rent {prop cost: 1200} {prop hours: 3}"/>' +
-      '<outline text="Food {prop cost: 300} {prop hours: 2}"/></outline></body></opml>'));
-    promoteLoadedShorthand(root); zoomRoot.home(); render();
-    const n = root.children[0]; editMath(n, n.math[0].key);
-  }, v);
+  const open = v => openBudgetTotal(pg, v);
   const seen = () => pg.evaluate(() => ({
     picker: !!document.getElementById('io-fld-rollkey')?.checkVisibility(),
     options: [...document.querySelectorAll('#io-fld-rollkey option')].map(o => o.value),
@@ -6588,12 +6816,7 @@ test('#1705 confirming a dialog hands focus back where dismissing does', { skip:
     await pg.close(); }
   // Edit query base, from the table view strip: Save
   { const pg = await fresh();
-    await pg.evaluate(() => { adoptDoc(fromOpml('<?xml version="1.0"?><opml version="2.0"><head><title>F</title></head><body>' +
-      '<outline text="## Crops"><outline text="Kale {prop beds: 4}"/><outline text="Chard {prop beds: 2}"/></outline></body></opml>')); render(); });
-    await settle(pg);
-    await pg.evaluate(() => [...document.querySelectorAll('.addrow-affordance')].find(d => d.textContent.trim() === '+ Table view').click());
-    await settle(pg);
-    await pg.locator('.mt-qbase-head').first().focus(); await pg.keyboard.press('Enter'); await settle(pg);
+    await tableForm(pg);
     await pg.evaluate(() => { const c = document.getElementById('io-fld-cols'); c.value = 'Title: title'; c.dispatchEvent(new Event('input', { bubbles: true })); });
     await clickBtn(pg, 'Save'); await settle(pg);
     assert.equal(await pg.evaluate(() => document.activeElement.classList.contains('mt-qbase-head') && document.activeElement.isConnected), true,
