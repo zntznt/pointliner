@@ -296,7 +296,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    the strip absorb effectively all of it until the floor below. The floor is one button, so
    "⋯", which holds every other, always shows (P2). */
 #tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}
-#eb-tools{gap:4px}
+#eb-tools{gap:2px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
    Three bars have the same shape — a frame that must not change height, holding more controls
@@ -2616,9 +2616,21 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 .eb-btn{flex:0 1 44px;min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--bdr);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-xl);line-height:1;transition:background var(--dur-fast)}
 .eb-btn:active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-btn:disabled{opacity:.4;pointer-events:none}
-#eb-done{font-size:var(--fs-lg);padding:0 16px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 2px}
+#eb-undo{flex:none}
+#eb-done{flex:none;min-width:44px;font-size:var(--fs-lg);padding:0 4px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 1px}
 .eb-spacer{flex:1 1 auto}
+/* UXP-342: three pairs need 248px. In a narrower strip exactly two fill it, so no button is ever cut.
+   The strip is measured, not the window: a wider Done label or a notch takes its share first.
+   It ends on a whole button, so the cue is a chevron beside it, not the shared fade over it. */
+#edit-bar>#eb-tools{flex:1 1 0;container-type:inline-size;scroll-snap-type:x mandatory;scroll-padding-inline:0;mask-image:none}
+.eb-pair{display:flex;gap:2px;scroll-snap-align:start}
+.eb-pair>.eb-btn{flex:1}
+@container (max-width:247.9px){.eb-pair{width:calc(50% - 3.5px)}}
+#edit-bar .eb-spacer{flex:none;display:flex;align-items:center;justify-content:center}
+#edit-bar::before,#edit-bar .eb-spacer::before{content:"";position:absolute;display:none;width:6px;height:6px;border:solid var(--fg);border-width:2px 2px 0 0;box-sizing:border-box;pointer-events:none;transform:rotate(45deg);margin-left:-4px}
+#edit-bar::before{transform:rotate(-135deg);margin-left:-6px}
+#edit-bar:has(.more-l)::before,#edit-bar .more-r+.eb-spacer::before{display:block}
 .nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 
 /* ============================ mobile & touch ============================ */
@@ -3404,25 +3416,28 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 <!-- touch edit bar: while a single point is being edited on touch, a strip of structural
      controls (outdent / indent / move up / move down) pinned above the on-screen keyboard,
      so reordering and nesting never need the fiddly bullet drag. Touch-only; hidden otherwise. -->
-<!-- UXP-259: the 8 tools scroll; Done does NOT. `.eb-btn` bottoms out at min-width:38px (a floor
-     tuned in #437 for SEVEN buttons), so at 320px the tail ran off the screen and Done — the only
-     labelled exit from edit mode, with no Escape key on touch — was untappable. The tools go in a
-     .scroll-strip and Done stays outside it, which is the toolbar's own shape: a frame that holds
-     position with exactly one element that yields. -->
+<!-- UXP-259, UXP-342: only the action pairs scroll, one whole pair at a time. Undo and Done stay
+     outside the strip: Done is the only labeled exit on touch (no Escape key), and Undo is the way
+     back from every button beside it. The spacer carries the "more this way" cue. -->
 <div id="edit-bar" role="toolbar" aria-label="Edit point" aria-hidden="true">
   <div id="eb-tools" class="scroll-strip">
-    <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
-    <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
+      <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
+    </span>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
-    <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
+      <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
+    </span>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-    <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-    <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise) -->
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+      <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+    </span>
   </div>
   <span class="eb-spacer"></span>
+  <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise) -->
   <button class="eb-btn" id="eb-done" title="Done editing" aria-label="Done editing">Done</button>
 </div>
 <!-- touch quick bar (#566): the one-handed play loop. Bottom-anchored on touch while in
