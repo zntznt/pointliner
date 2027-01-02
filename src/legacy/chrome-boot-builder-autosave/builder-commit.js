@@ -119,7 +119,7 @@ function closeBuilder(cancelled = false) {
   // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
   // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
   if (cancelled) builderReturnTypedText();
-  closeBuilderWindow();
+  closeBuilderWindow(cancelled);
 }
 
 // Put the palette's search text back into the point it was typed from (#1108), and the caret after it.

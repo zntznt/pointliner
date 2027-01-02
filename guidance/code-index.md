@@ -3882,7 +3882,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js`](../src/legacy/chrome-boot-builder-autosave/shortcuts-and-print.js)
 
-- `popupAfterKey` — A requested popup lends its target to one command. Close it after that command,
+- `popupTargets` — Local handlers can stop propagation. Lend the point to this event, not the next key.
 - `setPrinting`
 - `syncBottomDockedPanels` — Keep every bottom-docked panel above the software keyboard; each sync function no-ops its
 

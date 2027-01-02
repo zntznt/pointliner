@@ -72,16 +72,16 @@ function deferCaretFrame(id, land) {
   return true;
 }
 
-function restoreChromeReturn(closedDock) {
+function restoreChromeReturn(closedDock, options) {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
-  return deferCaretFrame(id, () => {
+  const land = () => {
     ensureRowVisible(id);
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
     const node = nodeById(id);
-    if (!el || !node) return;
-    if (node.type === 'base') { el.focus(); return; }
+    if (!el || !node) return false;
+    if (node.type === 'base') { el.focus(); return true; }
     if (!el.dataset.editing) enterEdit(el, node);
     // A keyboard Close returns to the edit, not to the panel that edit normally opens.
     if (closedDock) el.dataset.closedDock = closedDock;
@@ -89,7 +89,11 @@ function restoreChromeReturn(closedDock) {
     // offset is in unfolded (edit-mode) coordinates; clamp in case exitEdit's
     // refold/promote changed the text length. null → end of text.
     try { setCaretByOffset(el, caretRestoreOffset(offset, editableText(el).length)); } catch (_) {}
-  });
+    return true;
+  };
+  if (!options?.mountNow) return deferCaretFrame(id, land);
+  cancelCaretFrame();
+  return land();
 }
 // Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
 function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); }

@@ -31354,7 +31354,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1130885;
+  const MAX_COMMENT_BYTES = 1130115;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32073,12 +32073,20 @@ test('#1516 the touch "Insert a pill" button opens the menu wherever the caret i
     'the old unconditional bare-@ insertion must be gone');
 });
 
+test('key routing: capture lends the point only to the dispatched event', () => {
+  assert.ok(_src.includes('windowOwns: keyIsForWindow(e),'));
+  assert.ok(_src.includes('popupTargets.set(e, menuPointId());'));
+  assert.ok(_src.includes('const menuTarget = () => popupTargets.get(e) ?? menuPointId();'));
+  assert.ok(_src.includes('if (popupTargets.has(e)) return false;'));
+  assert.ok(_src.includes("if (opts.keyboard && bpopReturnFocus === nodeId && bpop.classList.contains('on'))"));
+});
+
 test('#1108 dismissal is a CANCEL that returns the text; apply is not', () => {
   // The close path had NO test at all before this - not dismissal, not Escape, not text
   // preservation - which is why four sentences could vanish with a green suite.
   assert.match(_src, /function closeBuilder\(cancelled = false\)/,
     'closeBuilder distinguishes cancel from apply');
-  assert.match(fnBody(_src, 'closeBuilder'), /\n  if \(cancelled\) builderReturnTypedText\(\);\n  closeBuilderWindow\(\);/,
+  assert.match(fnBody(_src, 'closeBuilder'), /\n  if \(cancelled\) builderReturnTypedText\(\);\n  closeBuilderWindow\(cancelled\);/,
     'only a cancel restores - an apply already spliced its result, so restoring would double it');
   const rt = fnBody(_src, 'builderReturnTypedText');
   assert.ok(rt.length > 60, 'builderReturnTypedText exists (fnBody returns \'\' on a miss)');
@@ -33383,12 +33391,11 @@ test('dismissing the picker returns the caret where it was, and only once', () =
   // re-enters edit with the caret at offset 0 — so typing PREPENDED: "Roll {" + Esc + "2d6}" gave
   // "2d6}Roll {". armChromeReturn() already captured the live offset; nothing consumed it.
   const cbw = fnBody(_src, 'closeBuilderWindow');
-  assert.ok(/if \(restoreChromeReturn\(\)\) dialogSession\.dropReturn\(\);/.test(cbw),
+  assert.ok(/if \(restoreChromeReturn\(null, \{ mountNow: cancelled \}\)\) dialogSession\.dropReturn\(\);/.test(cbw),
     'the chrome-return restores the caret AND suppresses the plain focus');
-  assert.ok(cbw.indexOf('restoreChromeReturn()') < cbw.indexOf('closeIo()'),
+  assert.ok(cbw.indexOf('restoreChromeReturn(') < cbw.indexOf('closeIo()'),
     'suppression must happen before closeIo reads the return target');
-  // Why suppression rather than both: closeIo is synchronous, restoreChromeReturn defers to a rAF,
-  // so running both lands the caret at 0 first and corrects it a frame later.
+  // Cancel restores immediately. A commit may still replace its row and needs the deferred path.
   assert.ok(/deferCaretFrame/.test(fnBody(_src, 'restoreChromeReturn')) && /requestAnimationFrame/.test(fnBody(_src, 'deferCaretFrame')), 'restore is deferred to a frame');
   assert.ok(/const ret = dialogSession\.close\(\);[\s\S]*\n  try \{ focusReturnTarget\(/.test(fnBody(_src, 'closeIo')), 'closeIo focuses synchronously');
   assert.match(_src, /close\(\) \{ const ret = returnTo; onCancel = returnTo = form = null;/, 'and nothing is left for the next close');

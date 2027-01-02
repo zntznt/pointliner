@@ -22566,16 +22566,16 @@ function deferCaretFrame(id, land) {
   return true;
 }
 
-function restoreChromeReturn(closedDock) {
+function restoreChromeReturn(closedDock, options) {
   if (!chromeReturn) return false;
   const { id, offset } = chromeReturn;
   chromeReturn = null;
-  return deferCaretFrame(id, () => {
+  const land = () => {
     ensureRowVisible(id);
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
     const node = nodeById(id);
-    if (!el || !node) return;
-    if (node.type === 'base') { el.focus(); return; }
+    if (!el || !node) return false;
+    if (node.type === 'base') { el.focus(); return true; }
     if (!el.dataset.editing) enterEdit(el, node);
     // A keyboard Close returns to the edit, not to the panel that edit normally opens.
     if (closedDock) el.dataset.closedDock = closedDock;
@@ -22583,7 +22583,11 @@ function restoreChromeReturn(closedDock) {
     // offset is in unfolded (edit-mode) coordinates; clamp in case exitEdit's
     // refold/promote changed the text length. null → end of text.
     try { setCaretByOffset(el, caretRestoreOffset(offset, editableText(el).length)); } catch (_) {}
-  });
+    return true;
+  };
+  if (!options?.mountNow) return deferCaretFrame(id, land);
+  cancelCaretFrame();
+  return land();
 }
 // Where a returning caret lands: the saved offset clamped to the text, or its end when none was saved.
 function caretRestoreOffset(offset, max) { return Math.min(offset ?? max, max); }
@@ -25827,6 +25831,7 @@ bpop.addEventListener('mousedown', e => { e.preventDefault(); if (e.isTrusted) _
 // Keyboard nav (UXP-14): same §7 menu pattern as the Column panel. Items are the
 // type-switcher buttons + the action rows; Enter/Space fire their mousedown handler.
 bpop.addEventListener('keydown', e => {
+  if (e.defaultPrevented || isImeKey(e)) return;
   const items = [...bpop.querySelectorAll('.bpop-type, .cmd-item, .tp-chip')];   // UXP-56: include the todo-picker chips
   if (!items.length) return;
   const idx = items.indexOf(document.activeElement);
@@ -25844,6 +25849,11 @@ bpop.addEventListener('keydown', e => {
 });
 // The node id to restore focus to when the popup gives focus back.
 let bpopReturnFocus = null;
+document.addEventListener('focusin', e => {
+  if (bpopReturnFocus == null || !bpop.classList.contains('on') || bpop.contains(e.target)) return;
+  bpopReturnFocus = null;
+  hideBpop();
+}, true);
 // #1411: ONE restore, and it is deliberately NOT inside hideBpop -- an outside-click dismissal must
 // leave the caret wherever the user just clicked. Escape, the to-do picker's APPLY branch and every
 // acting row (#1464) use it, so no menu path drops focus on <body>. Refocus by id, because an apply
@@ -26668,7 +26678,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       bpop.style.top = Math.max(8, Math.min(rect.top, usableBottom() - bpop.offsetHeight)) + 'px';
     }
     // Keyboard open: move focus into the menu (first item). Hover open never steals focus.
-    if (opts.keyboard) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
+    if (opts.keyboard && bpopReturnFocus === nodeId && bpop.classList.contains('on')) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
   });
 }
 function scheduleBpopHide() { bpopTimer = setTimeout(hideBpop, 300); }
@@ -28712,7 +28722,7 @@ function returnTwin(el) {
   return sel ? document.querySelector(`.md-table-host[data-id="${CSS.escape(host.dataset.id)}"] ${sel}`) : null;
 }
 // Close the builder window after a nested dialog submits. Clears builder state, ioCard, and the overlay scrim.
-function closeBuilderWindow() {
+function closeBuilderWindow(cancelled = false) {
   builderState = null;
   dialogSession.closeForm();
   _builderFormDrafts = {};
@@ -28720,16 +28730,8 @@ function closeBuilderWindow() {
   const ic = document.getElementById('io-card');
   if (ic) { ic.classList.remove('builder-open'); ic.innerHTML = ''; ic.removeAttribute('aria-label'); }
   syncBuilderBtn();
-  // Put the caret back where it stood. openBuilder already calls armChromeReturn(), which captures
-  // the node id and caret offset while the caret is still live; without this, closeIo's plain
-  // focus() on the return target re-enters edit with the caret at offset 0, so continuing to type PREPENDS.
-  //
-  // It has to WIN over that plain focus rather than run alongside it: closeIo is synchronous and
-  // restoreChromeReturn defers to a requestAnimationFrame, so both firing means the caret lands at
-  // 0 first and is corrected a frame later — a visible jump, and the wrong answer to anything that
-  // reads the caret in between. Suppress the plain focus when we are restoring. The file menu sets
-  // the same precedent: it restores INSTEAD of focusing, not in addition to.
-  if (restoreChromeReturn()) dialogSession.dropReturn();
+  // Dismissal must land before the next keystroke. Commits may still rebuild the row.
+  if (restoreChromeReturn(null, { mountNow: cancelled })) dialogSession.dropReturn();
   closeIo();
 }
 // A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
@@ -41987,12 +41989,12 @@ function renderSearchProblems(terms) {
   return problems;
 }
 
-function leaveSearch() {
+function leaveSearch(options) {
   const sb = document.getElementById('search-box');
   sb.value = '';
   applySearch('');
   sb.blur();
-  restoreChromeReturn(); // back to exactly where the caret stood before the excursion
+  restoreChromeReturn(null, options);
 }
 
 document.getElementById('search-box').addEventListener('input', function() {
@@ -42359,7 +42361,7 @@ function chipAriaLabel(label) {
 document.getElementById('search-box').addEventListener('keydown', e => {
   if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
-    leaveSearch();
+    leaveSearch({ mountNow: true }); // The next key can arrive before paint.
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     const q = e.currentTarget.value.trim();
@@ -43101,8 +43103,8 @@ function keyIsForWindow(e) {
 // click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
 document.addEventListener('keydown', e => {
   const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
-  const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
-  if (!top || e.isComposing) return;
+  const behind = !!e.target.closest?.('#outline, #bpop'), nowhere = e.target === document.body;
+  if (!top || e.defaultPrevented || e.isComposing) return;
   // A first IME key behind a window must return focus, not type through or cancel the window.
   if (!behind && !(nowhere && !isImeKey(e) && (e.key === 'Tab' || e.key === 'Escape'))) return;
   e.preventDefault(); e.stopPropagation();
@@ -49762,7 +49764,7 @@ function closeBuilder(cancelled = false) {
   // A DISMISS hands back what was typed, from inside a form too. Only on cancel: an apply has already
   // spliced its own result in. The search box is the only place these characters ever existed. (#1108)
   if (cancelled) builderReturnTypedText();
-  closeBuilderWindow();
+  closeBuilderWindow(cancelled);
 }
 
 // Put the palette's search text back into the point it was typed from (#1108), and the caret after it.
@@ -50204,13 +50206,13 @@ function builderStepBack() {
 function commandKey(e) {
   return !(e.defaultPrevented || e.isComposing || e.keyCode === 229);
 }
-function popupKey(e, { asked, keyboard, inside, pill }) {
+function popupKey(e, { asked, keyboard, inside, pill, windowOwns }) {
   if (/^(Control|Shift|Alt|AltGraph|Meta|CapsLock|NumLock|Fn)$/.test(e.key)) return 'ignore';
   if (!asked && !keyboard && !inside) return 'hover';
-  if (!commandKey(e)) return 'ignore';
+  if (windowOwns || !commandKey(e)) return 'ignore';
   if (inside) return 'pass';
   if (keyboard) return asked && e.key === 'Escape' ? 'dismiss' : 'pass';
-  return e.key === 'Escape' || (pill && (e.key === 'Enter' || e.key === ' ')) ? 'dismiss' : 'after';
+  return e.key === 'Escape' || (pill && (e.key === 'Enter' || e.key === ' ')) ? 'dismiss' : 'lend';
 }
 function outlineEscape({ prevented, targetId, palette, cells, selected }) {
   // Search blurs before bubbling, so activeElement alone can look like a stranded row.
@@ -50225,18 +50227,22 @@ function nativeFieldOwnsHistory({ tag, takesText, strip, typed }) {
   if (tag === 'TEXTAREA') return !strip || typed === true;
   return tag === 'INPUT' && takesText === true;
 }
-// A requested popup lends its target to one command. Close it after that command,
-// not in a second listener whose registration order decides which point is edited.
-const popupAfterKey = new WeakSet();
+// Local handlers can stop propagation. Lend the point to this event, not the next key.
+const popupTargets = new WeakMap();
 document.addEventListener('keydown', e => {
+  popupTargets.delete(e);
+  const menu = bpop;
   const action = popupKey(e, {
-    asked: !!bpop.dataset.asked, keyboard: bpopReturnFocus != null,
-    inside: bpop.contains(document.activeElement), pill: bpop.dataset.pill === '1'
+    windowOwns: keyIsForWindow(e),
+    asked: !!menu.dataset.asked, keyboard: menu.classList.contains('on') && bpopReturnFocus != null,
+    inside: menu.contains(document.activeElement), pill: menu.dataset.pill === '1'
   });
   if (action === 'ignore') return;
   clearTimeout(bpopShowTimer); bpopDue = 0;
-  if (action === 'after') popupAfterKey.add(e);
-  if (action === 'dismiss' && !keyIsForWindow(e)) {
+  if (action === 'lend') {
+    popupTargets.set(e, menuPointId());
+    hideBpop();
+  } else if (action === 'dismiss') {
     e.preventDefault(); e.stopPropagation();
     hideBpop();
   } else if (action === 'hover') hideBpop();
@@ -50244,12 +50250,13 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
+  const menuTarget = () => popupTargets.get(e) ?? menuPointId();
   try {
     if (!commandKey(e)) return;
     appAndWindowKeys();
   } finally {
     if (e.sizeGridFallback) e.preventDefault(); // unmatched chords must not edit behind the grid
-    if (popupAfterKey.has(e) && bpopReturnFocus == null) hideBpop();
+    popupTargets.delete(e);
   }
 
   function appAndWindowKeys() {
@@ -50330,7 +50337,7 @@ document.addEventListener('keydown', e => {
     if (ctrl && e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
       e.preventDefault();
       const d = +e.code.slice(5); const slot = d === 0 ? 10 : d;
-      const id = menuPointId() ?? captureCurrentPointId();
+      const id = menuTarget() ?? captureCurrentPointId();
       if (id) { setInboxSlot(slot, id); flashHint(`Inbox ${slot === 10 ? '0' : slot} set to ` + crumbLabel(nodeById(id))); }
       else flashHint('Select a point first, then set it as an inbox');
       return;
@@ -50356,7 +50363,7 @@ document.addEventListener('keydown', e => {
     // A field keeps its own keys even if the outline still has a cursor.
     const active = document.activeElement;
     const inTextInput = active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA';
-    const kbdTargetId = () => menuPointId() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
+    const kbdTargetId = () => menuTarget() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
     if (!inTextInput) {
       // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
       // covers the while-editing case).
@@ -50443,6 +50450,7 @@ document.addEventListener('keydown', e => {
       // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
       // can be open with focus still on <body>, which the containment test below cannot tell apart from
       // the row-cursor state. Layer ROOTS, not one entry per dialog: #io-back is the shared scrim.
+      if (popupTargets.has(e)) return false;
       if (document.getElementById('bpop')?.classList.contains('on')) return false;
       if (document.getElementById('io-back')?.classList.contains('on')) return false;
       if (typeof graphOpen !== 'undefined' && graphOpen) return false;

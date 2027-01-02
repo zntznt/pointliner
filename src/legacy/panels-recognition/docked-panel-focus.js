@@ -79,8 +79,8 @@ function keyIsForWindow(e) {
 // click on plain text leaves it nowhere. The next key goes to the window then. Capture: ahead of the point's own.
 document.addEventListener('keydown', e => {
   const top = WINDOW_LAYERS.map(id => document.getElementById(id)).find(el => el.classList.contains('on'));
-  const behind = !!e.target.closest?.('#outline'), nowhere = e.target === document.body;
-  if (!top || e.isComposing) return;
+  const behind = !!e.target.closest?.('#outline, #bpop'), nowhere = e.target === document.body;
+  if (!top || e.defaultPrevented || e.isComposing) return;
   // A first IME key behind a window must return focus, not type through or cancel the window.
   if (!behind && !(nowhere && !isImeKey(e) && (e.key === 'Tab' || e.key === 'Escape'))) return;
   e.preventDefault(); e.stopPropagation();

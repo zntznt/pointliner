@@ -101,12 +101,12 @@ function renderSearchProblems(terms) {
   return problems;
 }
 
-function leaveSearch() {
+function leaveSearch(options) {
   const sb = document.getElementById('search-box');
   sb.value = '';
   applySearch('');
   sb.blur();
-  restoreChromeReturn(); // back to exactly where the caret stood before the excursion
+  restoreChromeReturn(null, options);
 }
 
 document.getElementById('search-box').addEventListener('input', function() {
@@ -473,7 +473,7 @@ function chipAriaLabel(label) {
 document.getElementById('search-box').addEventListener('keydown', e => {
   if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
-    leaveSearch();
+    leaveSearch({ mountNow: true }); // The next key can arrive before paint.
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     const q = e.currentTarget.value.trim();
