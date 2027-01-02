@@ -56,14 +56,13 @@ function render() {
     te.setAttribute('aria-label', 'Zoomed point');
     te.innerHTML = renderContentHTML(vp); applyPillTitlePolicy(te);   // display mode: rendered HTML
 
-    let zpPrevText = '', zpUndoDepth = 0;
+    let zpPrevText = '', zpEntry = null;
     const enterZoomEdit = () => {
       if (te.dataset.editing) return;
       te.dataset.editing = '1';
       zpPrevText = vp.text;
       te.textContent = vp.text;
-      pushUndo();
-      zpUndoDepth = undoStack.length;
+      zpEntry = null;
       clearTimeout(fnHideTimer);
       const refs = getFnRefs(vp.text);
       if (refs.length) { fnLocked = true; showFnPanel(vp.id); } else hideFnPanel();
@@ -76,7 +75,7 @@ function render() {
       if (!showNotes && vp.note && noteEditId !== vp.id) appendNoteIndicator(te, vp);
       markDirty();
       renderBreadcrumb();
-      if (vp.text === zpPrevText && undoStack.length === zpUndoDepth) undoStack.pop();
+      if (zpEntry && vp.text === zpPrevText && undoStack.at(-1) === zpEntry) undoStack.pop();
       fnLocked = false;
       scheduleFnHide();
     };
@@ -106,6 +105,9 @@ function render() {
     });
     te.addEventListener('input', () => {
       if (!te.dataset.editing) return;
+      const entry = pushUndo(undefined, { kind: 'zoom-title', previous: zpEntry });
+      if (entry !== zpEntry) zpPrevText = vp.text;
+      zpEntry = entry;
       vp.text = editableText(te); markDirty(); renderBreadcrumb();
       updateFnPanel(vp);
       fitZoomTitle(te);   // re-fit as the title text changes

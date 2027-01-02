@@ -5,8 +5,8 @@
 // before focusing, so the row is present and the caret is live before the next keystroke
 // can arrive. The rAF fallback remains for callers whose row isn't rendered yet
 // (virtual-window scroll-ins).
-function focusNode(id) { _focusNodeGo(id, null); }
-function _focusNodeGo(id, offset) {
+function focusNode(id, options) { _focusNodeGo(id, null, options); }
+function _focusNodeGo(id, offset, options) {
   const go = () => {
     ensureRowVisible(id); // bring the row into the rendered window if it was offscreen
     const el = document.querySelector(`.node-content[data-id="${id}"]`);
@@ -30,7 +30,7 @@ function _focusNodeGo(id, offset) {
     }
     if (keyboardInset()) keepCaretInView(el);   // focus() scrolls for the page, not for the keyboard and its bar
   };
-  if (document.querySelector(`.node-content[data-id="${id}"]`)) { cancelCaretFrame(); go(); }
+  if (options?.mountNow || document.querySelector(`.node-content[data-id="${id}"]`)) { cancelCaretFrame(); go(); }
   else deferCaretFrame(id, go);
 }
 

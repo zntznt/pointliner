@@ -48,18 +48,25 @@ function searchEmptySay(query, inDoc, zoomed, inNote, touch) {
 
 let searchDebounce = null;
 
-// Apply a search query and re-render. Heavy keystroke-driven searches go
-// through the debounced input handler; direct actions (clear, Esc, hashtag)
-// call this immediately.
-function applySearch(q) {
+function cancelPendingSearch() {
   clearTimeout(searchDebounce);
+  searchDebounce = null;
+}
+
+function applySearch(q, pendingOnly = false) {
+  const pending = searchDebounce !== null;
+  cancelPendingSearch();
+  if (pendingOnly) {
+    const settled = q === searchQuery;
+    if (settled || !pending) return settled;
+  }
   searchQuery = q;
   searchQueryLC = q.toLowerCase();
   searchTerms = parseSearchQuery(q);
   document.getElementById('search-clear').classList.toggle('on', !!q);
   syncSearchSave();
   render();
-  renderWorkspaceSearchResults(searchQuery);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
+  renderWorkspaceSearchResults(q);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
   const problems = renderSearchProblems(searchTerms);
   if (searchQueryLC && searchTerms.length) {       // P3: a filter that repaints without moving focus announces (UXP-88)
     const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
@@ -72,6 +79,7 @@ function applySearch(q) {
     // swallows the first. The reason leads — "0 matching points" is the misleading half.
     announce(problems.length ? problems[0].message + ' ' + count : count);
   }
+  return true;
 }
 
 // The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
@@ -106,8 +114,8 @@ document.getElementById('search-box').addEventListener('input', function() {
   // toggle the clear affordance instantly for responsiveness; defer the walk
   document.getElementById('search-clear').classList.toggle('on', !!q);
   syncSearchSave();
-  clearTimeout(searchDebounce);
-  searchDebounce = setTimeout(() => applySearch(q), 140);
+  cancelPendingSearch();
+  searchDebounce = setTimeout(() => applySearch(q, true), 140);
 });
 // The same caret-safe pattern as the save star and the saved chips (#588). Swallow mousedown so
 // clicking ✕ never blurs the box, and refocus the box after clearing — otherwise clearing removes
@@ -138,15 +146,17 @@ function syncSearchSave() {
   const saved = isSavedSearch(root.savedSearches, q);
   btn.setAttribute('aria-pressed', String(saved));
   btn.title = saved ? 'Forget this search' : 'Save this search';
-  btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-label', 'Save this search');
   setIcon(btn, saved ? '★' : '☆');
 }
 
+let savedChipQueries;
 function renderSavedSearches() {
   const sec = document.getElementById('sh-saved');
   const list = document.getElementById('sh-saved-list');
   const items = root.savedSearches || [];
   sec.hidden = !items.length;
+  savedChipQueries = new WeakMap();
   list.innerHTML = '';
   for (const q of items) {
     const chip = document.createElement('span');
@@ -154,6 +164,7 @@ function renderSavedSearches() {
     chip.setAttribute('role', 'button');
     chip.setAttribute('tabindex', '0');
     chip.dataset.q = q;
+    savedChipQueries.set(chip, q);
     chip.setAttribute('aria-label', `Apply saved search: ${q}`);
     const qEl = document.createElement('span');
     qEl.className = 'sh-chip-q';
@@ -177,14 +188,32 @@ function applySavedChip(q) {
   sb.focus();
 }
 
-function forgetSavedSearch(q) {
-  pushUndo(); // doc-level config rides the root snapshot (UXP-82)
-  root.savedSearches = toggleSavedSearch(root.savedSearches, q); // present → removed
-  markDirty();
-  flashHint(`Forgot saved search “${q}”`);
-  renderSavedSearches();
-  syncSearchSave();
-  document.getElementById('search-box').focus();
+function forgetSavedSearch(q, { toggle = false } = {}) {
+  if (!q?.trim()) return;
+  const current = root.savedSearches || [];
+  const next = toggleSavedSearch(current, q);
+  if (!toggle && next.length >= current.length) return;
+  function apply(items) {
+    const added = items.length > (root.savedSearches || []).length;
+    root.savedSearches = items;
+    markDirty();
+    const focused = document.activeElement;
+    const chip = focused.closest('.sh-chip');
+    // Keep the focus-within panel open while its chips are replaced.
+    if (chip) document.getElementById('search-box').focus();
+    else renderSavedSearches();
+    syncSearchSave();
+    flashHint(added ? `Saved search “${q}”` : `Forgot saved search “${q}”`);
+    if (chip) {
+      const match = [...shSavedList.children].find(el => el.dataset.q === chip.dataset.q);
+      const target = focused === chip ? match : match?.querySelector('.sh-chip-x');
+      (target || document.getElementById('search-box')).focus();
+    }
+  }
+  pushUndo(undefined, { kind: 'saved-search', prev: current, next, apply,
+    size: JSON.stringify(current).length + JSON.stringify(next).length });
+  apply(next);
+  if (!toggle) document.getElementById('search-box').focus();
 }
 
 // WS-2: cross-doc search results in the focus-shown search panel. The in-doc filter (render()
@@ -242,24 +271,28 @@ function openWorkspaceSearchHit(docId, nodeId) {
 document.getElementById('search-save').addEventListener('mousedown', e => e.preventDefault());
 document.getElementById('search-save').addEventListener('click', () => {
   const q = document.getElementById('search-box').value.trim();
-  if (!q) return;
-  root.savedSearches = toggleSavedSearch(root.savedSearches, q);
-  markDirty();
+  forgetSavedSearch(q, { toggle: true });
+});
+
+document.getElementById('search-box').addEventListener('searchrestore', () => {
+  cancelPendingSearch();
   renderSavedSearches();
   syncSearchSave();
+  renderWorkspaceSearchResults('');
+  renderSearchProblems([]);
 });
 
 const shSavedList = document.getElementById('sh-saved-list');
 shSavedList.addEventListener('mousedown', e => e.preventDefault());
 shSavedList.addEventListener('click', e => {
   const chip = e.target.closest('.sh-chip');
-  if (!chip) return;
+  if (!chip?.dataset.q || savedChipQueries.get(chip) !== chip.dataset.q) return;
   if (e.target.closest('.sh-chip-x')) forgetSavedSearch(chip.dataset.q);
   else applySavedChip(chip.dataset.q);
 });
 shSavedList.addEventListener('keydown', e => {
   const chip = e.target.closest('.sh-chip');
-  if (!chip) return;
+  if (!chip?.dataset.q || savedChipQueries.get(chip) !== chip.dataset.q) return;
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     if (e.target.closest('.sh-chip-x')) forgetSavedSearch(chip.dataset.q);
@@ -382,6 +415,7 @@ function chipAriaLabel(label) {
       // @ Query dialog's chips (insertAndSelect), so `#tag` behaves one way on both
       // surfaces. Deliberately no applySearch: the pasted string is metasyntax, and answering it
       // means blanking the outline over a placeholder the user has not filled in yet.
+      cancelPendingSearch();
       sb.focus();
       sb.setSelectionRange(head.length + t.start, head.length + t.end);
       announce(chipTemplateSay(tok));
@@ -441,11 +475,11 @@ document.getElementById('search-box').addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     leaveSearch();
   } else if (e.key === 'ArrowDown') {
-    // step from the search field into the outline: first match while filtering,
-    // else the first displayed point
     e.preventDefault();
-    const row = flatRows.find(r => r.highlight) ?? flatRows.find(r => !r.searchCtx);
-    if (row) focusNode(row.node.id);
+    const q = e.currentTarget.value.trim();
+    if (!applySearch(q, true)) return; // An unfilled example template isn't a filter.
+    const row = q ? flatRows.find(r => r.highlight) : flatRows[0];
+    if (row) focusNode(row.node.id, { mountNow: true });
   }
 });
 

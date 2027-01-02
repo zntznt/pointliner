@@ -3382,7 +3382,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/panels-recognition/search-controls.js`](../src/legacy/panels-recognition/search-controls.js)
 
 - `searchDebounce`
-- `applySearch` — Apply a search query and re-render. Heavy keystroke-driven searches go
+- `cancelPendingSearch`
+- `applySearch`
 - `renderSearchProblems` — The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
 - `leaveSearch`
 
@@ -3391,6 +3392,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 [`src/legacy/panels-recognition/search-controls.js`](../src/legacy/panels-recognition/search-controls.js)
 
 - `syncSearchSave` — The star toggles the current query in root.savedSearches (the bookmark model:
+- `savedChipQueries`
 - `renderSavedSearches`
 - `applySavedChip`
 - `forgetSavedSearch`

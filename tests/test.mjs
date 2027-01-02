@@ -3938,7 +3938,7 @@ test('G4 rerollPoint: one undo step, one roll-log group, each pill through its o
   const by = between(_src, 'const REROLL_BY_TYPE = {', '};');
   for (const f of ['rerollDice', 'rerollEst', 'rerollMarkov', 'rerollGrammar', 'rerollMath', 'rerollPickVar', 'rerollDistVar'])
     assert.ok(by.includes(f), `${f} must be reachable from the batch`);
-  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
+  assert.ok(/function pushUndo\(openId, edit\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
   const log = fnBody(_src, 'logRoll');
   assert.ok(/if \(_rollLogGroup\)/.test(log) && log.includes('parent = _rollLogGroup.pt;') && log.includes('parent.children.push(pt)'), 'logRoll must nest a batch under its group heading');
   // The two doors: the /reroll command and the row in the point's pill actions (Shift+F10).
@@ -4951,7 +4951,7 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
   // they are display-mode on their own node but can fire while ANOTHER point is being edited, and
   // there the snapshot is wanted. pushUndo already calls flushActiveTextEdit(), which no-ops when
   // idle and otherwise commits the in-flight typing as its own entry first.
-  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);/.test(_src),
+  assert.ok(/function pushUndo\(openId, edit\) \{\s*flushActiveTextEdit\(\);/.test(_src),
     'pushUndo flushes any in-progress text edit, which is what makes an unconditional call safe');
   // #1702: the history pair are siblings. undo() flushed and redo() did not, so typing after an undo was
   // never recorded, never cleared redoStack, and the next redo overwrote it with the old future.
@@ -15410,6 +15410,13 @@ test('saved searches: toOpml emits the head element only when non-empty', () => 
   assert.ok(xml.includes('<_savedSearches>'), 'head element missing');
   // JSON's \" then ex()'s &quot; compose: ["…","\"exact phrase\""]
   assert.ok(xml.includes('\\&quot;exact phrase\\&quot;'), 'JSON content not ex()-escaped');
+});
+
+test('search actions: pending timer and bookmark restore wiring', () => {
+  assert.ok(fnBody(_src, 'cancelPendingSearch').includes('searchDebounce = null;'));
+  assert.ok(fnBody(_src, 'applySearch').includes('cancelPendingSearch();'));
+  assert.ok(fnBody(_src, 'applyEntry').includes('entry.apply(entry[dir]);'));
+  assert.ok(fnBody(_src, 'adoptDoc').includes("dispatchEvent(new Event('searchrestore'))"));
 });
 
 test('saved searches: UI wiring + parse-side present (src pins)', () => {
@@ -31347,7 +31354,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1131112;
+  const MAX_COMMENT_BYTES = 1130885;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
@@ -32607,9 +32614,9 @@ test('#1111 linkText — the default emit is byte-identical, so nine other sinks
 const _fix2 = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 test('#803 wiring: focus is synchronous when the row exists; rAF only as fallback', () => {
   assert.ok(_fix2.includes('function _focusNodeGo'), 'shared focus body missing');
-  assert.match(_fix2, /function focusNode\(id\) \{ _focusNodeGo\(id, null\); \}/, 'focusNode must delegate');
+  assert.match(_fix2, /function focusNode\(id, options\) \{ _focusNodeGo\(id, null, options\); \}/, 'focusNode must delegate');
   assert.match(_fix2, /function focusNodeAtOffset\(id, offset\) \{ _focusNodeGo\(id, offset\); \}/, 'focusNodeAtOffset must delegate');
-  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
+  assert.match(fnBody(_fix2, '_focusNodeGo'), /if \(options\?\.mountNow \|\| document\.querySelector\(`\.node-content\[data-id="\$\{id\}"\]`\)\) \{ cancelCaretFrame\(\); go\(\); \}\s*else deferCaretFrame\(id, go\)/, 'only an unmounted target needs a guarded frame');
 });
 test('#809 wiring: evalCheck consults aggHasSkippedValues before evaluating', () => {
   assert.match(_fix2, /function evalCheck[\s\S]{0,900}aggHasSkippedValues\(node, raw\)\) return 'error'/, 'skipped-value guard missing from evalCheck');
@@ -41222,7 +41229,9 @@ test('a split and a join record the typing, close the point, then take their und
     assert.ok(at > blur, `${name}: a pill the blur makes must be a step of its own, under the snapshot`);
     assert.doesNotMatch(body.slice(0, blur), /pushUndo\(/, `${name}: and no snapshot is taken first`);
   }
-  assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(snapshot\(openId\)\)/);
+  const push = fnBody(_src, 'pushUndo');
+  assert.ok(push.includes("const entry = edit?.kind === 'saved-search' ? edit : snapshot(openId);"));
+  assert.ok(push.includes('const history = undoStack') && push.includes('history.push(entry);'));
 });
 test('a structural key closes the open point before it takes its undo snapshot', () => {
   const close = fnBody(_src, 'closeThenPushUndo');
