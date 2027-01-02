@@ -120,6 +120,10 @@ function insertAndSelect(el, before, word, after) {
   el.setSelectionRange(head.length, head.length + word.length);
 }
 
+function insertKeyAllowed(e) {
+  return !(e.defaultPrevented || e.isComposing || e.keyCode === 229);
+}
+
 // Build the shared .io-chip button row. Each chip either inserts a string snippet at the caret
 // (a TEACH chip) or runs its insert(inp) function (an ACT chip: fill or toggle the field).
 // mousedown+preventDefault keeps the field's caret intact (the caret invariant); after inserting,
@@ -140,7 +144,10 @@ function buildChipRow(chips, inp, afterInsert) {
       if (!(IS_TOUCH && inp.dataset.tapFirst)) inp.focus();
     };
     b.addEventListener('mousedown', e => { e.preventDefault(); act(); });
-    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); } });
+    b.addEventListener('keydown', e => {
+      if (!insertKeyAllowed(e)) return;
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); act(); }
+    });
     row.appendChild(b);
   });
   return row;

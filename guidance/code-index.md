@@ -2156,6 +2156,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `diceAddKeep`
 - `DICE_CHIPS`
 - `insertAndSelect` — Insert text and select a placeholder word inside it, so the user can type
+- `insertKeyAllowed`
 - `buildChipRow` — Build the shared .io-chip button row. Each chip either inserts a string snippet at the caret
 - `MARKOV_CHIPS`
 

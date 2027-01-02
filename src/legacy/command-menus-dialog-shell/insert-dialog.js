@@ -30,6 +30,14 @@ function openInsertDialog(opts) {
   if (opts.lede) { const p = document.createElement('p'); p.className = 'io-lede'; p.textContent = opts.lede.replace(/\+ /g, '+\u00a0'); root.appendChild(p); }
   const inputs = {};
   const _previewFns = [];
+  function fieldKeydown(e) {
+    if (e.key !== 'Tab') e.stopPropagation();
+    if (!insertKeyAllowed(e)) return;
+    if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+    else if (e.key === 'Enter' && (e.currentTarget.tagName !== 'TEXTAREA' || e.metaKey || e.ctrlKey)) {
+      e.preventDefault(); submit();
+    }
+  }
   opts.fields.forEach((f, i) => {
     const wrap = document.createElement('div'); wrap.className = 'io-field';
     // UXP-246: a restorable draft supplies this field's opening value; otherwise the caller's seed.
@@ -42,11 +50,7 @@ function openInsertDialog(opts) {
       const clab = document.createElement('label'); clab.textContent = f.label; clab.setAttribute('for', _cid);
       inputs[f.key] = cb;
       cb.addEventListener('change', () => { validate(); _previewFns.forEach(fn => fn()); });
-      cb.addEventListener('keydown', e => {
-        if (e.key !== 'Tab') e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-        else if (e.key === 'Enter') { e.preventDefault(); submit(); }
-      });
+      cb.addEventListener('keydown', fieldKeydown);
       wrap.append(cb, clab);
       if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
       root.appendChild(wrap);
@@ -66,11 +70,7 @@ function openInsertDialog(opts) {
         // `input`, not `change`: a checkbox fires input first, and this target-phase listener must
         // rewrite the fronted field BEFORE the root's bubbling listener re-previews and re-syncs.
         cb.addEventListener('input', () => { f.onToggle(o.key, cb.checked, inputs); validate(); });
-        cb.addEventListener('keydown', e => {
-          if (e.key !== 'Tab') e.stopPropagation();
-          if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-          else if (e.key === 'Enter') { e.preventDefault(); submit(); }
-        });
+        cb.addEventListener('keydown', fieldKeydown);
         span.append(cb, cl); opts.appendChild(span);
         return [o.key, cb];
       });
@@ -94,11 +94,7 @@ function openInsertDialog(opts) {
       for (const o of f.options) sel.add(new Option(o, o));
       if (i === 0) sel.dataset.first = '1';
       sel.addEventListener('input', () => { f.onPick(sel.value, inputs); validate(); });
-      sel.addEventListener('keydown', e => {
-        if (e.key !== 'Tab') e.stopPropagation();
-        if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-        else if (e.key === 'Enter') { e.preventDefault(); submit(); }
-      });
+      sel.addEventListener('keydown', fieldKeydown);
       const syncPick = () => {
         const v = f.pick({ [f.front]: inputs[f.front].value });
         wrap.hidden = v == null;
@@ -141,11 +137,7 @@ function openInsertDialog(opts) {
       }
       validate();
     });
-    inp.addEventListener('keydown', e => {
-      if (e.key !== 'Tab') e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
-      else if (e.key === 'Enter' && (!area || e.metaKey || e.ctrlKey)) { e.preventDefault(); submit(); }
-    });
+    inp.addEventListener('keydown', fieldKeydown);
     wrap.append(lab, inp);
     if (f.preview) {
       const prev = document.createElement('div'); prev.className = 'io-preview';
