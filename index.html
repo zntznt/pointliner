@@ -23159,7 +23159,25 @@ function attachContentEvents(content, node) {
     // the caret — don't exitEdit under it. This is the ONLY blur handler where a picker
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
-    if (content.dataset.editing && holdEditForBar(content, e.relatedTarget, finishBlur)) return;
+    // A visit to this editor's toolbar is not a commit. The DOM stays live,
+    // so retain the selection itself until focus returns or leaves both surfaces.
+    const bar = e.relatedTarget?.closest?.('#edit-bar');
+    if (bar && content.dataset.editing) {
+      const sel = window.getSelection();
+      const range = sel?.rangeCount && content.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0).cloneRange() : null;
+      bar.addEventListener('focusout', function leaveBar(event) {
+        if (bar.contains(event.relatedTarget)) return;
+        bar.removeEventListener('focusout', leaveBar);
+        if (!content.isConnected || !content.dataset.editing) return;
+        if (event.relatedTarget !== content) return finishBlur();
+        if (range) content.addEventListener('focus', () => {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }, { once: true });
+      });
+      return;
+    }
     finishBlur();
   });
   function finishBlur() {
@@ -25220,22 +25238,6 @@ function editBarMove(fn) {
   // render()+focusNode re-enter the point; refresh disabled states next frame.
   requestAnimationFrame(updateEditBar);
 }
-// Keyboard focus may visit several buttons before activation. Leaving both surfaces commits normally.
-let barEdit = null;
-function holdEditForBar(content, target, finishBlur) {
-  if (!editBar.contains(target)) return false;
-  barEdit = { content, offset: getCaretOffset(content), finishBlur };
-  return true;
-}
-editBar.addEventListener('focusout', e => {
-  if (!barEdit || editBar.contains(e.relatedTarget)) return;
-  const { content, finishBlur } = barEdit;
-  barEdit = null;
-  if (content !== e.relatedTarget && content.isConnected && content.dataset.editing) {
-    finishBlur();
-    requestAnimationFrame(updateEditBar);
-  }
-});
 editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
 editBar.addEventListener('pointerdown', e => e.preventDefault());
 editBar.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
@@ -25243,18 +25245,13 @@ function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   const activate = () => {
     if (el.disabled) return;
-    if (barEdit) {
-      const { content, offset } = barEdit;
-      if (!content.isConnected || !content.dataset.editing) return;
+    // A keyboard user may have moved through several controls before activation.
+    if (editBar.contains(document.activeElement)) {
+      const content = document.querySelector(`.node-content[data-id="${editBarTargetId()}"][data-editing]`);
+      if (!content) return;
       content.focus();
-      setCaretByOffset(content, offset);
     }
-    const before = document.activeElement;
-    const offset = elId === 'eb-undo' && before.matches('.node-content[data-editing]') ? getCaretOffset(before) : null;
     fn();
-    const after = document.activeElement;
-    if (offset != null && after !== before && after.matches('.node-content[data-editing]') &&
-        after.dataset.id === before.dataset.id) setCaretByOffset(after, offset);
   };
   let press = null;
   el.addEventListener('pointerdown', e => { press = e; });
@@ -25336,7 +25333,7 @@ document.addEventListener('focusin', e => {
   if (e.target?.classList?.contains('node-content')) requestAnimationFrame(updateEditBar);
 });
 document.addEventListener('focusout', e => {
-  if (e.target?.classList?.contains('node-content')) {
+  if (e.target?.classList?.contains('node-content') || editBar.contains(e.target)) {
     // Defer: focus may be moving to a bar button (which we preventDefault, so focus stays)
     // or to another point. Re-check after the dust settles.
     setTimeout(updateEditBar, 60);
@@ -38302,6 +38299,10 @@ function applyEntry(entry, intoStack, dir) {
   } else {
     const editing = pointEdit.id != null, now = snapshot();
     const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    // Structural Undo can rebuild the same editor with identical text.
+    // Only that case can safely reuse the live caret offset.
+    const offset = editing && here === entry.at ? caretOffsetIfEditing(here) : null;
+    const priorText = offset == null ? null : nodeById(here)?.text;
     intoStack.push(now);
     abandonActiveEdit();
     restoreSnapshot(entry);
@@ -38314,7 +38315,11 @@ function applyEntry(entry, intoStack, dir) {
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
-      if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
+      if (type) {
+        ensureRowVisible(to);
+        if (offset != null && to === here && nodeById(to)?.text === priorText) resumeAtOffset(to, offset);
+        else focusNode(to);
+      } else moveRowCursor(to);
     }
   }
   trimStack(intoStack);

@@ -228,6 +228,10 @@ function applyEntry(entry, intoStack, dir) {
   } else {
     const editing = pointEdit.id != null, now = snapshot();
     const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    // Structural Undo can rebuild the same editor with identical text.
+    // Only that case can safely reuse the live caret offset.
+    const offset = editing && here === entry.at ? caretOffsetIfEditing(here) : null;
+    const priorText = offset == null ? null : nodeById(here)?.text;
     intoStack.push(now);
     abandonActiveEdit();
     restoreSnapshot(entry);
@@ -240,7 +244,11 @@ function applyEntry(entry, intoStack, dir) {
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
-      if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
+      if (type) {
+        ensureRowVisible(to);
+        if (offset != null && to === here && nodeById(to)?.text === priorText) resumeAtOffset(to, offset);
+        else focusNode(to);
+      } else moveRowCursor(to);
     }
   }
   trimStack(intoStack);

@@ -123,7 +123,25 @@ function attachContentEvents(content, node) {
     // the caret — don't exitEdit under it. This is the ONLY blur handler where a picker
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
-    if (content.dataset.editing && holdEditForBar(content, e.relatedTarget, finishBlur)) return;
+    // A visit to this editor's toolbar is not a commit. The DOM stays live,
+    // so retain the selection itself until focus returns or leaves both surfaces.
+    const bar = e.relatedTarget?.closest?.('#edit-bar');
+    if (bar && content.dataset.editing) {
+      const sel = window.getSelection();
+      const range = sel?.rangeCount && content.contains(sel.getRangeAt(0).commonAncestorContainer)
+        ? sel.getRangeAt(0).cloneRange() : null;
+      bar.addEventListener('focusout', function leaveBar(event) {
+        if (bar.contains(event.relatedTarget)) return;
+        bar.removeEventListener('focusout', leaveBar);
+        if (!content.isConnected || !content.dataset.editing) return;
+        if (event.relatedTarget !== content) return finishBlur();
+        if (range) content.addEventListener('focus', () => {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }, { once: true });
+      });
+      return;
+    }
     finishBlur();
   });
   function finishBlur() {

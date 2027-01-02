@@ -54,22 +54,6 @@ function editBarMove(fn) {
   // render()+focusNode re-enter the point; refresh disabled states next frame.
   requestAnimationFrame(updateEditBar);
 }
-// Keyboard focus may visit several buttons before activation. Leaving both surfaces commits normally.
-let barEdit = null;
-function holdEditForBar(content, target, finishBlur) {
-  if (!editBar.contains(target)) return false;
-  barEdit = { content, offset: getCaretOffset(content), finishBlur };
-  return true;
-}
-editBar.addEventListener('focusout', e => {
-  if (!barEdit || editBar.contains(e.relatedTarget)) return;
-  const { content, finishBlur } = barEdit;
-  barEdit = null;
-  if (content !== e.relatedTarget && content.isConnected && content.dataset.editing) {
-    finishBlur();
-    requestAnimationFrame(updateEditBar);
-  }
-});
 editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
 editBar.addEventListener('pointerdown', e => e.preventDefault());
 editBar.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
@@ -77,18 +61,13 @@ function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
   const activate = () => {
     if (el.disabled) return;
-    if (barEdit) {
-      const { content, offset } = barEdit;
-      if (!content.isConnected || !content.dataset.editing) return;
+    // A keyboard user may have moved through several controls before activation.
+    if (editBar.contains(document.activeElement)) {
+      const content = document.querySelector(`.node-content[data-id="${editBarTargetId()}"][data-editing]`);
+      if (!content) return;
       content.focus();
-      setCaretByOffset(content, offset);
     }
-    const before = document.activeElement;
-    const offset = elId === 'eb-undo' && before.matches('.node-content[data-editing]') ? getCaretOffset(before) : null;
     fn();
-    const after = document.activeElement;
-    if (offset != null && after !== before && after.matches('.node-content[data-editing]') &&
-        after.dataset.id === before.dataset.id) setCaretByOffset(after, offset);
   };
   let press = null;
   el.addEventListener('pointerdown', e => { press = e; });
@@ -170,7 +149,7 @@ document.addEventListener('focusin', e => {
   if (e.target?.classList?.contains('node-content')) requestAnimationFrame(updateEditBar);
 });
 document.addEventListener('focusout', e => {
-  if (e.target?.classList?.contains('node-content')) {
+  if (e.target?.classList?.contains('node-content') || editBar.contains(e.target)) {
     // Defer: focus may be moving to a bar button (which we preventDefault, so focus stays)
     // or to another point. Re-check after the dust settles.
     setTimeout(updateEditBar, 60);

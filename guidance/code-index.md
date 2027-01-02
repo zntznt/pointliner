@@ -1967,8 +1967,6 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `updateEditBar`
 - `positionEditBar` — Lift the bar to sit just above the on-screen keyboard. visualViewport shrinks when the
 - `editBarMove` — A structural button: run the move, keep the point focused, refresh the bar's state.
-- `barEdit` — Keyboard focus may visit several buttons before activation. Leaving both surfaces commits normally.
-- `holdEditForBar`
 - `ebBtn`
 
 ## touch quick bar (#566): the one-handed play loop
