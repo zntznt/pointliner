@@ -2075,8 +2075,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
 #io-card [aria-invalid="true"]{border-color:var(--bad)}
 .io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
-.builder-pane .io-refusal{scroll-margin:64px 0 80px}/* the pane's own foot covers its bottom edge */
-.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 5px);margin:0;scroll-margin:0;padding-top:5px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
+#io-card :is(.builder-wrap,.builder-body,.builder-pane):has(.io-refusal[id]){scroll-padding:inherit}/* a named field's note clears the pane's sticky foot by the card's own inset */
+.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 4px);margin:0;padding-top:4px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked

@@ -217,7 +217,11 @@ function openBuilder(origin) {
         // Use the field's validation path, never a stale or detached form.
         if (form.cmd !== cmd || form.pane !== pane) return;
         if (!form.ok) pane.querySelector('input, textarea, .tpl-pick')?.focus();
-        else if (form.ok.isConnected && form.ok.closest('.builder-pane') === pane) form.submit();
+        else if (form.ok.isConnected && form.ok.closest('.builder-pane') === pane) {
+          form.submit();
+          // A general refusal has no named field to focus. Return to the draft.
+          if (dialogSession.form === form && !pane.contains(document.activeElement)) enterPane();
+        }
         return;
       }
       showNestedDialog(cmd, pane);
