@@ -1414,7 +1414,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/notes-properties-dialogs/property-editor.js`](../src/legacy/notes-properties-dialogs/property-editor.js)
 
-- `onDialogCommandKey` — A claimed key or an IME candidate belongs to the field, not the dialog.
+- `dialogCommandKey` — Leave claimed keys and IME candidates to the field.
 - `openPropsDialog` — Properties editor dialog — opens from bullet menu or chip click.
 
 ## the Custom calendar dialog (#527 PR-C)

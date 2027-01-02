@@ -1,10 +1,7 @@
 
-// A claimed key or an IME candidate belongs to the field, not the dialog.
-function onDialogCommandKey(target, act) {
-  target.addEventListener('keydown', e => {
-    if (e.defaultPrevented || e.isComposing || e.keyCode === 229) return;
-    act(e);
-  });
+// Leave claimed keys and IME candidates to the field.
+function dialogCommandKey(e) {
+  return !(e.defaultPrevented || e.isComposing || e.keyCode === 229);
 }
 
 // Properties editor dialog — opens from bullet menu or chip click.
@@ -57,7 +54,7 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
       keyIn.setAttribute('list', 'propkey-suggest');
       keyIn.setAttribute('aria-label', 'Property key');
       keyIn.addEventListener('input', () => { props[i].key = keyIn.value; });
-      onDialogCommandKey(keyIn, e => { if (e.key === 'Enter') { e.preventDefault(); valIn.focus(); } });
+      keyIn.addEventListener('keydown', e => { if (e.key === 'Enter' && dialogCommandKey(e)) { e.preventDefault(); valIn.focus(); } });
       // #948: paste a multi-line `key: value` block into the key field to add several at once (a stat
       // block, a line-item set). A single-line paste falls through to the normal input.
       keyIn.addEventListener('paste', e => {
@@ -76,8 +73,8 @@ function openPropsDialog(nodeId, targets = null, focusKey = null) {
       valIn.placeholder = 'value'; valIn.value = p.val;
       valIn.setAttribute('aria-label', 'Property value');
       valIn.addEventListener('input', () => { props[i].val = valIn.value; });
-      onDialogCommandKey(valIn, e => {
-        if (e.key === 'Enter') {
+      valIn.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && dialogCommandKey(e)) {
           e.preventDefault();
           if (i === props.length - 1) { props.push({ key: '', val: '' }); renderRows(true); }
           else list.querySelectorAll('.props-list-row')[i + 1]?.querySelector('.key-in')?.focus();

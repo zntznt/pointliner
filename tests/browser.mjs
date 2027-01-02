@@ -5395,22 +5395,26 @@ test('#1836 dialog keys: grid navigation and selection leave a range for explici
   assert.deepEqual(pageErrors, []);
 });
 
-for (const [button, month, key] of [['Previous month', 'March', 'Enter'], ['Next month', 'May', 'Space']]) {
-  test('#1836 dialog keys: ' + button + ' moves exactly one month', { skip: skip() }, async () => {
-    const pg = await dialogPoints();
-    await pg.evaluate(() => openDueDateDialog(root.children[0].id)); await settle(pg);
-    await pg.keyboard.type('2031-04-15');
-    const cal = pg.locator('#io-card .cal-open .cal');
-    const nav = cal.getByRole('button', { name: button });
-    await nav.focus();
-    assert.equal(await cal.locator('.cal-title').textContent(), 'April 2031');
-    await leaveDialogKeys(pg, nav, ['Enter', ' ']);
-    await pg.keyboard.press(key);
-    assert.equal(await cal.locator('.cal-title').textContent(), month + ' 2031');
-    assert.equal(await nav.evaluate(el => el === document.activeElement), true);
-    assert.deepEqual(pageErrors, []);
-  });
+async function checkMonthButton(button, month, key) {
+  const pg = await dialogPoints();
+  await pg.evaluate(() => openDueDateDialog(root.children[0].id)); await settle(pg);
+  await pg.keyboard.type('2031-04-15');
+  const cal = pg.locator('#io-card .cal-open .cal');
+  const nav = cal.getByRole('button', { name: button });
+  await nav.focus();
+  assert.equal(await cal.locator('.cal-title').textContent(), 'April 2031');
+  await leaveDialogKeys(pg, nav, ['Enter', ' ']);
+  await pg.keyboard.press(key);
+  assert.equal(await cal.locator('.cal-title').textContent(), month + ' 2031');
+  assert.equal(await nav.evaluate(el => el === document.activeElement), true);
+  assert.deepEqual(pageErrors, []);
 }
+
+test('#1836 dialog keys: Previous month moves exactly one month', { skip: skip() }, () =>
+  checkMonthButton('Previous month', 'March', 'Enter'));
+
+test('#1836 dialog keys: Next month moves exactly one month', { skip: skip() }, () =>
+  checkMonthButton('Next month', 'May', 'Space'));
 
 test('#1836 dialog keys: date-cell picker returns to its cell on Escape and pick', { skip: skip() }, async () => {
   const pg = await fresh();

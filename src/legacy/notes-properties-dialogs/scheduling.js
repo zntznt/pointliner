@@ -196,7 +196,8 @@ function openDueDateDialog(nodeId, targets = null, focusKey = 'due') {
     delete _insertDrafts['due-dialog:' + nodeId];   // UXP-246: committed
     closeIo();
   }
-  [startF.inp, dueF.inp, repeatF.inp].forEach(inp => onDialogCommandKey(inp, e => {
+  [startF.inp, dueF.inp, repeatF.inp].forEach(inp => inp.addEventListener('keydown', e => {
+    if (!dialogCommandKey(e)) return;
     if (e.key === 'Enter') { e.preventDefault(); save(); }
     if (e.key === 'Escape') { e.preventDefault(); _cancelDue(); }   // the shell's close: keeps the draft
   }));

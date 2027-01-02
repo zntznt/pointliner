@@ -37,7 +37,7 @@ intact but skips ancestor cleanup. Returning alone does neither.
 
 ### Properties, Schedule and date cells
 
-[Local contract](plans/dialog-key-ownership.md): `onDialogCommandKey` applies the same
+[Local contract](plans/dialog-key-ownership.md): `dialogCommandKey` applies the same
 rule as `commandKey` before local actions, without depending on the global
 shortcut handler. Leave prior cancellation intact and IME input native.
 On the baseline, 29 of 35 tested routes acted after capture-phase
