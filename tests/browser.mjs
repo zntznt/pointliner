@@ -1437,6 +1437,29 @@ test('search actions: a full history cannot mistake the bookmark for a reverted 
   await pg.close();
 });
 
+test('search actions: typing in a still-focused title invalidates bookmark redo', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await pg.evaluate(() => {
+    const parent = root.children[0];
+    parent.children = [mkNode('Ticket')];
+    buildIndex(root, null); zoomRoot.to(parent.id); render();
+  });
+  await typeSearch(pg, 'Ticket');
+  await pg.evaluate(() => searchDeadline());
+  await pg.focus('.zoom-title');
+  await pg.keyboard.press('End');
+  await pg.keyboard.type('1');
+  await pg.click('#search-save');
+  await pg.keyboard.press('Control+z');
+  assert.equal(await pg.evaluate(() => redoStack.length), 1);
+  await pg.keyboard.type('2');
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].text, root.savedSearches, redoStack.length]), ['Train12', [], 0]);
+  await pg.keyboard.press('Control+z');
+  assert.equal(await pg.evaluate(() => root.children[0].text), 'Train1');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('search actions: continued title typing after starring undoes in chronological order', { skip: skip() }, async () => {
   const pg = await searchPage();
   await pg.evaluate(() => {

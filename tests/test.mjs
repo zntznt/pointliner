@@ -3938,7 +3938,7 @@ test('G4 rerollPoint: one undo step, one roll-log group, each pill through its o
   const by = between(_src, 'const REROLL_BY_TYPE = {', '};');
   for (const f of ['rerollDice', 'rerollEst', 'rerollMarkov', 'rerollGrammar', 'rerollMath', 'rerollPickVar', 'rerollDistVar'])
     assert.ok(by.includes(f), `${f} must be reachable from the batch`);
-  assert.ok(/function pushUndo\(openId, savedSearchEdit\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
+  assert.ok(/function pushUndo\(openId, edit\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
   const log = fnBody(_src, 'logRoll');
   assert.ok(/if \(_rollLogGroup\)/.test(log) && log.includes('parent = _rollLogGroup.pt;') && log.includes('parent.children.push(pt)'), 'logRoll must nest a batch under its group heading');
   // The two doors: the /reroll command and the row in the point's pill actions (Shift+F10).
@@ -4951,7 +4951,7 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
   // they are display-mode on their own node but can fire while ANOTHER point is being edited, and
   // there the snapshot is wanted. pushUndo already calls flushActiveTextEdit(), which no-ops when
   // idle and otherwise commits the in-flight typing as its own entry first.
-  assert.ok(/function pushUndo\(openId, savedSearchEdit\) \{\s*flushActiveTextEdit\(\);/.test(_src),
+  assert.ok(/function pushUndo\(openId, edit\) \{\s*flushActiveTextEdit\(\);/.test(_src),
     'pushUndo flushes any in-progress text edit, which is what makes an unconditional call safe');
   // #1702: the history pair are siblings. undo() flushed and redo() did not, so typing after an undo was
   // never recorded, never cleared redoStack, and the next redo overwrote it with the old future.
@@ -41229,7 +41229,9 @@ test('a split and a join record the typing, close the point, then take their und
     assert.ok(at > blur, `${name}: a pill the blur makes must be a step of its own, under the snapshot`);
     assert.doesNotMatch(body.slice(0, blur), /pushUndo\(/, `${name}: and no snapshot is taken first`);
   }
-  assert.match(fnBody(_src, 'pushUndo'), /undoStack\.push\(savedSearchEdit \?\? snapshot\(openId\)\)/);
+  const push = fnBody(_src, 'pushUndo');
+  assert.ok(push.includes("const entry = edit?.kind === 'saved-search' ? edit : snapshot(openId);"));
+  assert.ok(push.includes('const history = undoStack') && push.includes('history.push(entry);'));
 });
 test('a structural key closes the open point before it takes its undo snapshot', () => {
   const close = fnBody(_src, 'closeThenPushUndo');

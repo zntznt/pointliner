@@ -57,7 +57,6 @@ function render() {
     te.innerHTML = renderContentHTML(vp); applyPillTitlePolicy(te);   // display mode: rendered HTML
 
     let zpPrevText = '', zpEntry = null;
-    const historyTop = () => undoStack.at(-1);
     const enterZoomEdit = () => {
       if (te.dataset.editing) return;
       te.dataset.editing = '1';
@@ -76,7 +75,7 @@ function render() {
       if (!showNotes && vp.note && noteEditId !== vp.id) appendNoteIndicator(te, vp);
       markDirty();
       renderBreadcrumb();
-      if (zpEntry && vp.text === zpPrevText && historyTop() === zpEntry) undoStack.pop();
+      if (zpEntry && vp.text === zpPrevText && undoStack.at(-1) === zpEntry) undoStack.pop();
       fnLocked = false;
       scheduleFnHide();
     };
@@ -106,11 +105,9 @@ function render() {
     });
     te.addEventListener('input', () => {
       if (!te.dataset.editing) return;
-      if (!zpEntry || historyTop() !== zpEntry) {
-        zpPrevText = vp.text;
-        pushUndo();
-        zpEntry = historyTop();
-      }
+      const entry = pushUndo(undefined, { kind: 'zoom-title', previous: zpEntry });
+      if (entry !== zpEntry) zpPrevText = vp.text;
+      zpEntry = entry;
       vp.text = editableText(te); markDirty(); renderBreadcrumb();
       updateFnPanel(vp);
       fitZoomTitle(te);   // re-fit as the title text changes

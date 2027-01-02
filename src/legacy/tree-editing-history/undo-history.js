@@ -150,12 +150,16 @@ function flushActiveTextEdit() {
 
 let _undoHeld = false;   // G4: rerollPoint already pushed its one step, so its pills add none
 // structural ops: flush any in-progress text edit, then snapshot the whole tree
-function pushUndo(openId, savedSearchEdit) {
+function pushUndo(openId, edit) {
   flushActiveTextEdit();
   if (_undoHeld) return;
-  undoStack.push(savedSearchEdit ?? snapshot(openId));   // openId: the point that was open, when the caller has just closed it
-  trimStack(undoStack);
-  redoStack.length = 0;
+  const history = undoStack, future = redoStack;
+  if (edit?.kind === 'zoom-title' && edit.previous && edit.previous === history.at(-1) && !future.length) return edit.previous;
+  const entry = edit?.kind === 'saved-search' ? edit : snapshot(openId);
+  history.push(entry);
+  trimStack(history);
+  future.length = 0;
+  if (edit?.kind === 'zoom-title') return entry;
 }
 function closeThenPushUndo(id) {
   const ed = document.querySelector(`.node-content[data-id="${id}"][data-editing]`);
