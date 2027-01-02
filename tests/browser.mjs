@@ -5241,6 +5241,210 @@ test('#1836 synthetic Alt+F10 behind a window leaves the selection toolbar idle'
   assert.deepEqual(pageErrors, []);
 });
 
+// Synthetic routing stress, not a native IME. Dispatch at the actual focus, including
+// an earlier claim that cancels the default without stopping propagation.
+async function leaveDialogKeys(pg, target, keys) {
+  assert.equal(await target.evaluate(el => el === document.activeElement), true, 'expected keyboard owner: ' + target);
+  const state = () => pg.evaluate(() => ({
+    open: ioBack.classList.contains('on'),
+    fields: [...ioCard.querySelectorAll('input')].map(el => el.value),
+    months: [...document.querySelectorAll('.cal-open .cal-title, #mt-cellpop.on .cal-title')].map(el => el.textContent),
+    cell: document.querySelector('.mt-cell[data-r="1"][data-c="1"]')?.textContent,
+    points: root.children.map(n => [n.text, n.props]), undo: undoStack.length,
+  }));
+  const before = await state();
+  for (const key of keys) {
+    for (const init of [{ isComposing: true }, { keyCode: 229 }, { claimed: true }]) {
+      const result = await target.evaluate((el, { key, init }) => {
+        const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+        if (init.claimed) e.preventDefault();
+        el.dispatchEvent(e);
+        return [e.defaultPrevented, el === document.activeElement];
+      }, { key, init });
+      const route = target + ' ' + JSON.stringify({ key, ...init });
+      assert.deepEqual(result, [!!init.claimed, true], route);
+      assert.deepEqual(await state(), before, route);
+    }
+  }
+}
+
+async function dialogPoints() {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    root.children = [mkNode('Task'), mkNode('Other')];
+    buildIndex(root, null); markDirty(); render();
+    document.querySelector('.node-content').focus();
+  });
+  await settle(pg);
+  return pg;
+}
+
+async function committedDialog(pg, depth, props) {
+  await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), document.activeElement.dataset.id === root.children[0].id,
+    root.children[0].props, undoStack.length]), [false, true, props, depth + 1]);
+  await pg.keyboard.press('Control+z'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].props || [], undoStack.length]), [[], depth]);
+}
+
+test('#1836 dialog keys: Properties advances once through rebuilt rows, single and bulk', { skip: skip() }, async () => {
+  const pg = await dialogPoints();
+  const card = pg.locator('#io-card'), keys = card.getByLabel('Property key'), values = card.getByLabel('Property value');
+  for (const bulk of [false, true]) {
+    await pg.locator('.node-content').first().focus();
+    const depth = await pg.evaluate(bulk => {
+      openPropsDialog(root.children[0].id, bulk ? root.children : null);
+      return undoStack.length;
+    }, bulk);
+    await settle(pg);
+    await pg.keyboard.type('status');
+    await leaveDialogKeys(pg, keys.first(), ['Enter', 'Escape']);
+    await pg.keyboard.press('Enter');
+    await pg.keyboard.type('open');
+    await leaveDialogKeys(pg, values.first(), ['Enter', 'Escape']);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    assert.equal(await keys.count(), 2);
+    await pg.keyboard.type('team');
+    await leaveDialogKeys(pg, keys.nth(1), ['Enter']);
+    await pg.keyboard.press('Tab');
+    await pg.keyboard.type('red');
+    await pg.keyboard.press('Shift+Tab');
+    assert.equal(await keys.nth(1).evaluate(el => el === document.activeElement), true);
+    await values.first().focus();
+    await leaveDialogKeys(pg, values.first(), ['Enter']);
+    await pg.keyboard.press('Enter');
+    assert.equal(await keys.nth(1).evaluate(el => el === document.activeElement), true);
+    await card.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+    const props = [{ key: 'status', val: 'open' }, { key: 'team', val: 'red' }];
+    assert.deepEqual(await pg.evaluate(() => root.children[1].props || []), bulk ? props : []);
+    await committedDialog(pg, depth, props);
+    assert.deepEqual(await pg.evaluate(() => root.children[1].props || []), []);
+  }
+  await pg.locator('.node-content').first().focus();
+  await pg.evaluate(() => openPropsDialog(root.children[0].id)); await settle(pg);
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.keyboard.type('X');
+  assert.equal(await pg.evaluate(() => editableText(document.activeElement)), 'TaskX');
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 dialog keys: Schedule fields preserve drafts and Enter saves once', { skip: skip() }, async () => {
+  const pg = await dialogPoints();
+  const open = async field => {
+    await pg.evaluate(field => openDueDateDialog(root.children[0].id, null, field), field);
+    await settle(pg);
+  };
+  const depth = await pg.evaluate(() => undoStack.length);
+  const fields = [['start', 'Start date', '2031-04-10'], ['due', 'Due date', '2031-04-15'], ['repeat', 'Repeat schedule', 'every week']];
+  for (const [field, label, value] of fields) {
+    await pg.locator('.node-content').first().focus();
+    await open(field);
+    await pg.keyboard.type(value);
+    const input = pg.locator('#io-card').getByLabel(label, { exact: true });
+    assert.equal(await input.inputValue(), value);
+    const due = await pg.locator('#io-card').getByLabel('Due date', { exact: true }).inputValue();
+    await leaveDialogKeys(pg, input, ['Escape', 'Enter', 'ArrowDown']);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), document.activeElement.dataset.id === root.children[0].id,
+      undoStack.length]), [false, true, depth]);
+    await open(field);
+    assert.equal(await input.inputValue(), value);
+    await pg.keyboard.press('Enter');
+    const props = [{ key: 'due', val: due }];
+    if (field === 'start') props.unshift({ key: field, val: value });
+    if (field === 'repeat') props.push({ key: field, val: value });
+    await committedDialog(pg, depth, props);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 dialog keys: ArrowDown enters the calendar and Space commits a single date', { skip: skip() }, async () => {
+  const pg = await dialogPoints();
+  const depth = await pg.evaluate(() => { openDueDateDialog(root.children[0].id); return undoStack.length; });
+  await settle(pg);
+  await pg.keyboard.type('2031-04-15');
+  await leaveDialogKeys(pg, pg.locator('#io-card').getByLabel('Due date', { exact: true }), ['ArrowDown']);
+  await pg.keyboard.press('ArrowDown');
+  const day = pg.locator('#io-card .cal-open [role=gridcell]:focus');
+  assert.equal(await day.textContent(), '15');
+  await pg.keyboard.press('ArrowRight');
+  assert.equal(await day.textContent(), '16');
+  await pg.keyboard.press('Space');
+  await committedDialog(pg, depth, [{ key: 'due', val: '2031-04-16' }]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#1836 dialog keys: grid navigation and selection leave a range for explicit Save', { skip: skip() }, async () => {
+  const pg = await dialogPoints();
+  const depth = await pg.evaluate(() => { openDueDateDialog(root.children[0].id); return undoStack.length; });
+  await settle(pg);
+  const card = pg.locator('#io-card'), start = card.getByLabel('Start date', { exact: true });
+  await pg.keyboard.type('2031-04-25');
+  await start.fill('2031-04-10');
+  await pg.keyboard.press('ArrowDown');
+  const day = card.locator('.cal-open [role=gridcell]:focus');
+  assert.equal(await day.textContent(), '10');
+  await leaveDialogKeys(pg, day, ['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', 'Enter', ' ', 'Escape']);
+  await pg.keyboard.press('ArrowDown');
+  assert.equal(await day.textContent(), '17');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await start.evaluate(el => [el === document.activeElement, el.value, undoStack.length, root.children[0].props || []]),
+    [true, '2031-04-17', depth, []]);
+  await card.getByRole('button', { name: 'Save', exact: true }).press('Enter');
+  await committedDialog(pg, depth, [{ key: 'start', val: '2031-04-17' }, { key: 'due', val: '2031-04-25' }]);
+  assert.deepEqual(pageErrors, []);
+});
+
+async function checkMonthButton(button, month, key) {
+  const pg = await dialogPoints();
+  await pg.evaluate(() => openDueDateDialog(root.children[0].id)); await settle(pg);
+  await pg.keyboard.type('2031-04-15');
+  const cal = pg.locator('#io-card .cal-open .cal');
+  const nav = cal.getByRole('button', { name: button });
+  await nav.focus();
+  assert.equal(await cal.locator('.cal-title').textContent(), 'April 2031');
+  await leaveDialogKeys(pg, nav, ['Enter', ' ']);
+  await pg.keyboard.press(key);
+  assert.equal(await cal.locator('.cal-title').textContent(), month + ' 2031');
+  assert.equal(await nav.evaluate(el => el === document.activeElement), true);
+  assert.deepEqual(pageErrors, []);
+}
+
+test('#1836 dialog keys: Previous month moves exactly one month', { skip: skip() }, () =>
+  checkMonthButton('Previous month', 'March', 'Enter'));
+
+test('#1836 dialog keys: Next month moves exactly one month', { skip: skip() }, () =>
+  checkMonthButton('Next month', 'May', 'Space'));
+
+test('#1836 dialog keys: date-cell picker returns to its cell on Escape and pick', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    const table = mkNode(''), task = mkNode('#TODO Task');
+    table.type = 'base'; table.qbase = { expr: 'is:todo', cols: [{ name: 'Title', field: 'title' }, { name: 'Due', field: 'due' }] };
+    task.type = 'todo'; setDateProp(task, 'due', '2031-04-15');
+    root.children = [table, task]; buildIndex(root, null); markDirty(); render();
+  });
+  await settle(pg);
+  const cell = pg.locator('.mt-cell[data-r="1"][data-c="1"]');
+  await cell.focus();
+  const depth = await pg.evaluate(() => undoStack.length);
+  for (const key of ['Escape', 'Enter']) {
+    await pg.keyboard.press('Shift+F10'); await settle(pg);
+    const day = pg.locator('#mt-cellpop.on [role=gridcell]:focus');
+    assert.equal(await day.textContent(), '15');
+    await pg.keyboard.press('ArrowRight');
+    await leaveDialogKeys(pg, day, ['Escape', 'Enter', ' ']);
+    await pg.keyboard.press(key); await settle(pg);
+    assert.deepEqual(await cell.evaluate(el => [el === document.activeElement, el.textContent]),
+      [true, key === 'Escape' ? '2031-04-15' : '2031-04-16']);
+    await cell.blur(); await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [root.children[1].props.find(p => p.key === 'due').val, undoStack.length]),
+      key === 'Escape' ? ['2031-04-15', depth] : ['2031-04-16', depth + 1]);
+    await cell.focus();
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 test('#1836 Schedule Escape leaves the calendar before the dialog', { skip: skip() }, async () => {
   const pg = await fresh();
   await pg.evaluate(() => openDueDateDialog(root.children[0].id));

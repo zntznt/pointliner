@@ -35,6 +35,30 @@ intact but skips ancestor cleanup. Returning alone does neither.
 | Point / base / table | `content-events.js` schedules caret visibility separately. Guarded `onKeyDown` gives Enter/Space to embedded controls before editing; prevent even if repaint drops focus to body. Menu/Shift+F10 and M+Shift+L target this point. Base edit Escape reverts, M+Enter commits rather than zooms. Cell hosts own context menu, cell slash picker, navigation and edits; base wrapper skips cells. |
 | Inline, focus still in point | First open link, slash, brace (including lean), tag or emoji wins Up/Down, Escape hide, Enter/Tab apply. Link Shift+Enter is special, brace F1 helps. Unengaged tag Enter or emoji Enter/Tab hides and falls through. Size grid owns arrows, Enter/Tab and Escape even modified; Home/End pass, `gridDelegates` passes plain/Shift F6 and eligible chords, swallows other input. Otherwise point editing wins; Escape zooms out at offset or blurs, M+Shift+Backspace delegates point deletion. |
 
+### Properties, Schedule and date cells
+
+[Local contract](plans/dialog-key-ownership.md): `dialogCommandKey` applies the same
+rule as `commandKey` before local actions, without depending on the global
+shortcut handler. Leave prior cancellation intact and IME input native.
+On the baseline, 29 of 35 tested routes acted after capture-phase
+cancellation; five changed the model and recorded an undo step. A guard
+on bubble cannot undo a focus move or save.
+
+| Original target | First claim on an ordinary key |
+| --- | --- |
+| Properties (`openPropsDialog`) | Enter goes key → value → next key, never Save. Last value appends one row, rebuilds the list and focuses the new key next frame. Same rules on restored rows. Single Save replaces editable properties, retaining reserved keys unless retyped. Multi-point starts blank before draft restore; Save merges typed keys into each point, empty values remove them. |
+| Schedule (`openDueDateDialog`) | Start, Due and Repeat: Enter attempts Save, Escape cancels with draft. Only Start and Due take ArrowDown into the grid. A visible calendar is not grid focus. Desktop opens on the requested field (default Due); touch opens date fields on a day, Repeat in text. |
+| `buildDatePicker` | Grid arrows move by day/week, Home/End to week edges, PageUp/PageDown by month. Enter/Space picks; Escape returns to the field or cell without picking. Previous/Next take Enter/Space to change month without moving focus. Their Escape is not grid Escape. |
+| Schedule pick | Write the date and fire input. If the other date is blank, attempt Save; otherwise require explicit Save (#418). A range pick returns to text on desktop and the day on touch. |
+| Date cell (`showCellEditorPop`) | Outside IO. Menu/Shift+F10 → Pick a date on authored cells, directly to grid on query date cells. Pick refocuses the cell **before** writing and firing input (authored commits on input, query on blur). Grid Escape only refocuses the cell. |
+
+Local claims prevent default. Otherwise `ioBack` handles Escape (including
+Properties and Schedule month buttons), not generic Enter. Leave Tab and
+Shift+Tab native between stops; the shell wraps at visible boundaries.
+Cancel stashes the draft; successful Save clears it. On close, `closeIo`
+tries the captured return target or its live twin after render, retrying
+next frame only if focus is on body.
+
 ## Document bubble: one guarded chain
 
 1. Remaining File Escape, Guide shortcuts (bare ? only outside typing), save/open,
