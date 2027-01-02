@@ -18,14 +18,16 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Freeze browser controls on the unmodified standalone build before implementing search actions.",
+  "next": "Obtain independent architecture and behavior verdicts on the published head, check CI and release preflight, then seek merge approval.",
   "items": [
     {
       "id": "A",
       "owner": "Characterization",
       "accept": "Reproduce stale Down focus and missing star history using real input and controlled timing. Record query, focus, caret, saved state and undo depths.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: On 24286b43 rapid Down for Guesthouse focused Train at offset 5 instead of Guesthouse at 10 and then lost focus; star changed bookmarks at depth 0 while chip removal reached 1."
+      ]
     },
     {
       "id": "B",
@@ -34,7 +36,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Fast and settled Down reach the same editor across the old deadline. Controlled timing covers zoom, inherited tags, virtual rows, no local hit, composition, clear, Escape and adoption."
+      ]
     },
     {
       "id": "C",
@@ -43,7 +47,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Star and chip actions restore order, labels, focus and feedback through undo and redo. Native field undo, prose, title edits, stale chips, OPML and document replacement checked."
+      ]
     },
     {
       "id": "D",
@@ -53,7 +59,9 @@
         "B",
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Keyboard and pointer paths passed. Chromium captures at 320, 390 and 1366 in both themes recorded Down, save, undo, redo, keyboard focus, removal, clear and no match. Narrow touch emulated, no native IME or device claim."
+      ]
     },
     {
       "id": "E",
@@ -65,7 +73,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/mutants.json: All six new mutants killed on the assembled page. 2885 unit and architecture checks and 25 targeted browser cases passed. Build and dependency comparison clean; flagged arguments are point ID and query strings, not model writes."
+      ]
     }
   ]
 }
