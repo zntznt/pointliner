@@ -1212,7 +1212,7 @@ async function checkBookmarks(pg, query, saved, undoDepth, redoDepth) {
   const pressed = saved.includes(query.trim()), label = pressed ? 'Forget this search' : 'Save this search';
   assert.deepEqual(state, {
     query, saved, history: [undoDepth, redoDepth], hidden: !saved.length,
-    star: [!!query.trim(), String(pressed), label, label],
+    star: [!!query.trim(), String(pressed), 'Save this search', label],
     chips: saved.map(q => [q, q, 'Apply saved search: ' + q, 'Forget saved search: ' + q])
   });
 }
@@ -1343,6 +1343,89 @@ test('search actions: adoption retires pending input and stale chips even for a 
   await checkBookmarks(pg, 'Train', ['Train', 'Guesthouse'], 0, 0);
   await pg.locator('#sh-saved-list .sh-chip-x').first().click();
   await checkBookmarks(pg, 'Train', ['Guesthouse'], 1, 0);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: document undo keeps the writing caret at its actual offset', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await typeSearch(pg, 'Guesthouse');
+  await pg.keyboard.press('ArrowDown');
+  await pg.keyboard.press('ArrowLeft');
+  const id = await pg.evaluate(() => pointEdit.id);
+  await pg.click('#search-save');
+  await checkBookmarks(pg, 'Guesthouse', ['Guesthouse'], 1, 0);
+  await pg.keyboard.press('Control+z');
+  await checkBookmarks(pg, 'Guesthouse', [], 0, 1);
+  await pg.keyboard.press('Control+y');
+  await checkBookmarks(pg, 'Guesthouse', ['Guesthouse'], 1, 0);
+  assert.deepEqual(await pg.evaluate(() => [pointEdit.id, getCaretOffset(document.activeElement)]), [id, 9]);
+  await pg.keyboard.type('x');
+  assert.equal(await pg.evaluate(() => root.children[1].text), 'Guesthousxe');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: saving during an untouched zoom title edit leaves only the bookmark step', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await pg.evaluate(() => {
+    const parent = root.children[0];
+    parent.children = [mkNode('Ticket')];
+    buildIndex(root, null); zoomRoot.to(parent.id); render();
+  });
+  await typeSearch(pg, 'Ticket');
+  await pg.evaluate(() => searchDeadline());
+  await pg.focus('.zoom-title');
+  await pg.click('#search-save');
+  await pg.focus('#search-box');
+  await checkBookmarks(pg, 'Ticket', ['Ticket'], 1, 0);
+  await pg.evaluate(() => undo());
+  await checkBookmarks(pg, 'Ticket', [], 0, 1);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: a real zoom title edit stays separate from a bookmark', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  const original = await pg.evaluate(() => {
+    const parent = root.children[0];
+    parent.children = [mkNode('Ticket')];
+    buildIndex(root, null); zoomRoot.to(parent.id); render();
+    return parent.text;
+  });
+  await typeSearch(pg, 'Ticket');
+  await pg.evaluate(() => searchDeadline());
+  await pg.focus('.zoom-title');
+  await pg.keyboard.press('End');
+  await pg.keyboard.type(' more');
+  await pg.click('#search-save');
+  await pg.focus('#search-box');
+  await checkBookmarks(pg, 'Ticket', ['Ticket'], 2, 0);
+  await pg.evaluate(() => undo());
+  assert.equal(await pg.evaluate(() => root.children[0].text), original + ' more');
+  await pg.evaluate(() => undo());
+  assert.equal(await pg.evaluate(() => root.children[0].text), original);
+  await pg.evaluate(() => { redo(); redo(); });
+  await checkBookmarks(pg, 'Ticket', ['Ticket'], 2, 0);
+  assert.equal(await pg.evaluate(() => root.children[0].text), original + ' more');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: keyboard star and focused chip survive history without losing focus', { skip: skip() }, async () => {
+  const pg = await searchPage(['Train']);
+  await typeSearch(pg, 'Final');
+  await pg.focus('#search-save');
+  await pg.keyboard.press('Enter');
+  await checkBookmarks(pg, 'Final', ['Train', 'Final'], 1, 0);
+  await pg.locator('.sh-chip-x').first().focus();
+  await pg.evaluate(() => undo());
+  assert.equal(await pg.evaluate(() => document.activeElement.getAttribute('aria-label')), 'Forget saved search: Train');
+  await pg.evaluate(() => redo());
+  await pg.locator('.sh-chip-x').last().focus();
+  await pg.evaluate(() => undo());
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'search-box');
+  await checkBookmarks(pg, 'Final', ['Train'], 0, 1);
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

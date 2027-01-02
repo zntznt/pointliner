@@ -63,6 +63,7 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   updateTitle();
   document.getElementById('search-box').value = '';            // clear stale search UI on every swap
   document.getElementById('search-clear').classList.remove('on');
+  document.getElementById('search-box').dispatchEvent(new Event('searchrestore'));
   initializeLoadedDocument(() => {
     normalizeCalendarBindings(root);
     const invalidDateMessages = [];

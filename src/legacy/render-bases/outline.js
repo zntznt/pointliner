@@ -62,8 +62,7 @@ function render() {
       te.dataset.editing = '1';
       zpPrevText = vp.text;
       te.textContent = vp.text;
-      pushUndo();
-      zpUndoDepth = undoStack.length;
+      zpUndoDepth = 0;
       clearTimeout(fnHideTimer);
       const refs = getFnRefs(vp.text);
       if (refs.length) { fnLocked = true; showFnPanel(vp.id); } else hideFnPanel();
@@ -76,7 +75,7 @@ function render() {
       if (!showNotes && vp.note && noteEditId !== vp.id) appendNoteIndicator(te, vp);
       markDirty();
       renderBreadcrumb();
-      if (vp.text === zpPrevText && undoStack.length === zpUndoDepth) undoStack.pop();
+      if (zpUndoDepth && vp.text === zpPrevText && undoStack.length === zpUndoDepth) undoStack.pop();
       fnLocked = false;
       scheduleFnHide();
     };
@@ -106,6 +105,10 @@ function render() {
     });
     te.addEventListener('input', () => {
       if (!te.dataset.editing) return;
+      if (!zpUndoDepth) {
+        pushUndo();
+        zpUndoDepth = undoStack.length;
+      }
       vp.text = editableText(te); markDirty(); renderBreadcrumb();
       updateFnPanel(vp);
       fitZoomTitle(te);   // re-fit as the title text changes

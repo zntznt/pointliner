@@ -150,10 +150,10 @@ function flushActiveTextEdit() {
 
 let _undoHeld = false;   // G4: rerollPoint already pushed its one step, so its pills add none
 // structural ops: flush any in-progress text edit, then snapshot the whole tree
-function pushUndo(openId) {
+function pushUndo(openId, savedSearchEdit) {
   flushActiveTextEdit();
   if (_undoHeld) return;
-  undoStack.push(snapshot(openId));   // openId: the point that was open, when the caller has just closed it
+  undoStack.push(savedSearchEdit ?? snapshot(openId));   // openId: the point that was open, when the caller has just closed it
   trimStack(undoStack);
   redoStack.length = 0;
 }
@@ -193,13 +193,16 @@ function abandonActiveEdit() {
   pointEdit.abandon();
 }
 function applyEntry(entry, intoStack, dir) {
-  // Both branches re-render, detaching every content element — an inline picker left open
+  // Text and snapshot history detach every content element. An inline picker left open
   // would survive pointing at the DETACHED pre-undo element while focusNode re-arms keydown
   // on the new one: the next Enter would braceApply against the detached DOM, silently
   // reverting the undo in node.text and autosaving text the user cannot see. Undo/redo is
   // not a caret move or an input event, so no other teardown path covers it.
   hideInlineMenus();
-  if (entry.kind === 'text') {
+  if (entry.kind === 'saved-search') {
+    intoStack.push(entry);
+    entry.apply(entry[dir]);
+  } else if (entry.kind === 'text') {
     const node = nodeById(entry.nodeId);
     intoStack.push(entry); // same entry reverses symmetrically
     abandonActiveEdit();

@@ -146,15 +146,17 @@ function syncSearchSave() {
   const saved = isSavedSearch(root.savedSearches, q);
   btn.setAttribute('aria-pressed', String(saved));
   btn.title = saved ? 'Forget this search' : 'Save this search';
-  btn.setAttribute('aria-label', btn.title);
+  btn.setAttribute('aria-label', 'Save this search');
   setIcon(btn, saved ? '★' : '☆');
 }
 
+let savedChipQueries;
 function renderSavedSearches() {
   const sec = document.getElementById('sh-saved');
   const list = document.getElementById('sh-saved-list');
   const items = root.savedSearches || [];
   sec.hidden = !items.length;
+  savedChipQueries = new WeakMap();
   list.innerHTML = '';
   for (const q of items) {
     const chip = document.createElement('span');
@@ -162,6 +164,7 @@ function renderSavedSearches() {
     chip.setAttribute('role', 'button');
     chip.setAttribute('tabindex', '0');
     chip.dataset.q = q;
+    savedChipQueries.set(chip, q);
     chip.setAttribute('aria-label', `Apply saved search: ${q}`);
     const qEl = document.createElement('span');
     qEl.className = 'sh-chip-q';
@@ -185,14 +188,31 @@ function applySavedChip(q) {
   sb.focus();
 }
 
-function forgetSavedSearch(q) {
-  pushUndo(); // doc-level config rides the root snapshot (UXP-82)
-  root.savedSearches = toggleSavedSearch(root.savedSearches, q); // present → removed
-  markDirty();
-  flashHint(`Forgot saved search “${q}”`);
-  renderSavedSearches();
-  syncSearchSave();
-  document.getElementById('search-box').focus();
+function forgetSavedSearch(q, { toggle = false } = {}) {
+  if (!q?.trim()) return;
+  const current = root.savedSearches || [];
+  const next = toggleSavedSearch(current, q);
+  if (!toggle && next.length >= current.length) return;
+  function apply(items) {
+    root.savedSearches = items;
+    markDirty();
+    const focused = document.activeElement;
+    const chip = focused.closest('.sh-chip');
+    // Keep the focus-within panel open while its chips are replaced.
+    if (chip) document.getElementById('search-box').focus();
+    else renderSavedSearches();
+    syncSearchSave();
+    if (chip) {
+      const match = [...shSavedList.children].find(el => el.dataset.q === chip.dataset.q);
+      const target = focused === chip ? match : match?.querySelector('.sh-chip-x');
+      (target || document.getElementById('search-box')).focus();
+    }
+  }
+  pushUndo(undefined, { kind: 'saved-search', prev: current, next, apply,
+    size: JSON.stringify(current).length + JSON.stringify(next).length });
+  apply(next);
+  flashHint(next.length > current.length ? `Saved search “${q}”` : `Forgot saved search “${q}”`);
+  if (!toggle) document.getElementById('search-box').focus();
 }
 
 // WS-2: cross-doc search results in the focus-shown search panel. The in-doc filter (render()
@@ -250,24 +270,28 @@ function openWorkspaceSearchHit(docId, nodeId) {
 document.getElementById('search-save').addEventListener('mousedown', e => e.preventDefault());
 document.getElementById('search-save').addEventListener('click', () => {
   const q = document.getElementById('search-box').value.trim();
-  if (!q) return;
-  root.savedSearches = toggleSavedSearch(root.savedSearches, q);
-  markDirty();
+  forgetSavedSearch(q, { toggle: true });
+});
+
+document.getElementById('search-box').addEventListener('searchrestore', () => {
+  cancelPendingSearch();
   renderSavedSearches();
   syncSearchSave();
+  renderWorkspaceSearchResults('');
+  renderSearchProblems([]);
 });
 
 const shSavedList = document.getElementById('sh-saved-list');
 shSavedList.addEventListener('mousedown', e => e.preventDefault());
 shSavedList.addEventListener('click', e => {
   const chip = e.target.closest('.sh-chip');
-  if (!chip) return;
+  if (!chip?.dataset.q || savedChipQueries.get(chip) !== chip.dataset.q) return;
   if (e.target.closest('.sh-chip-x')) forgetSavedSearch(chip.dataset.q);
   else applySavedChip(chip.dataset.q);
 });
 shSavedList.addEventListener('keydown', e => {
   const chip = e.target.closest('.sh-chip');
-  if (!chip) return;
+  if (!chip?.dataset.q || savedChipQueries.get(chip) !== chip.dataset.q) return;
   if (e.key === 'Enter' || e.key === ' ') {
     e.preventDefault();
     if (e.target.closest('.sh-chip-x')) forgetSavedSearch(chip.dataset.q);

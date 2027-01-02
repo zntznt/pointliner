@@ -3938,7 +3938,7 @@ test('G4 rerollPoint: one undo step, one roll-log group, each pill through its o
   const by = between(_src, 'const REROLL_BY_TYPE = {', '};');
   for (const f of ['rerollDice', 'rerollEst', 'rerollMarkov', 'rerollGrammar', 'rerollMath', 'rerollPickVar', 'rerollDistVar'])
     assert.ok(by.includes(f), `${f} must be reachable from the batch`);
-  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
+  assert.ok(/function pushUndo\(openId, savedSearchEdit\) \{\s*flushActiveTextEdit\(\);\s*if \(_undoHeld\) return;/.test(_src), 'pushUndo must honor the hold');
   const log = fnBody(_src, 'logRoll');
   assert.ok(/if \(_rollLogGroup\)/.test(log) && log.includes('parent = _rollLogGroup.pt;') && log.includes('parent.children.push(pt)'), 'logRoll must nest a batch under its group heading');
   // The two doors: the /reroll command and the row in the point's pill actions (Shift+F10).
@@ -4951,7 +4951,7 @@ test('undo pushes are unconditional here, not guarded on activeContentId', () =>
   // they are display-mode on their own node but can fire while ANOTHER point is being edited, and
   // there the snapshot is wanted. pushUndo already calls flushActiveTextEdit(), which no-ops when
   // idle and otherwise commits the in-flight typing as its own entry first.
-  assert.ok(/function pushUndo\(openId\) \{\s*flushActiveTextEdit\(\);/.test(_src),
+  assert.ok(/function pushUndo\(openId, savedSearchEdit\) \{\s*flushActiveTextEdit\(\);/.test(_src),
     'pushUndo flushes any in-progress text edit, which is what makes an unconditional call safe');
   // #1702: the history pair are siblings. undo() flushed and redo() did not, so typing after an undo was
   // never recorded, never cleared redoStack, and the next redo overwrote it with the old future.
@@ -31347,7 +31347,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1131112;
+  const MAX_COMMENT_BYTES = 1130885;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
