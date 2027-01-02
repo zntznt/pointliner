@@ -1,7 +1,7 @@
 
 function enterEdit(content, node) {
   content.caretDocument = caretDocument;
-  content.dismissedRun = currentHandback();
+  content.dismissedRun = currentHandback(node.id);
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
@@ -68,7 +68,7 @@ function recordBuilderHandback(node, before, triggerEdit) {
     if (entry) entry.handback = true;
     if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  currentHandback = () => edits.at(-1)?.dismissedRun;
+  currentHandback = id => edits.findLast(edit => edit.nodeId === id)?.dismissedRun;
   return entry;
 }
 
@@ -201,6 +201,7 @@ function exitEdit(content, node) {
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
   const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (edit && content.dismissedRun) edit.dismissedRun = content.dismissedRun;
   if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one

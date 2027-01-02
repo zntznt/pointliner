@@ -48,7 +48,7 @@
         "A"
       ],
       "evidence": [
-        "tests/browser.mjs: Guided handback, undo deletion and continue the restored word, undo past cancellation to a different matching word, continuation, redo, selection replacement including identical @table, same-ID copy, snapshot undo with matching suffix, copied literal in a new document, forced insert, composition and slash prose pass."
+        "tests/browser.mjs: Guided handback, continuation through redo, undo split and indent, undo deletion and continue the restored word, undo past cancellation to a different matching word, continuation, redo, selection replacement including identical @table, same-ID copy, snapshot undo with matching suffix, copied literal in a new document, forced insert, composition and slash prose pass."
       ]
     },
     {
@@ -74,7 +74,7 @@
         "D"
       ],
       "evidence": [
-        "tests/mutants.json: Ten mutation checks across the batch passed. Standalone assembly, symbols, undefined names, dependency comparison, 2884 unit/tool checks and 32 distinct browser checks passed. Independent release reviews and CI are separate gates."
+        "tests/mutants.json: Ten mutation checks across the batch passed. Standalone assembly, symbols, undefined names, dependency comparison, 2884 unit/tool checks and 35 distinct browser checks passed. Independent release reviews and CI are separate gates."
       ]
     }
   ]

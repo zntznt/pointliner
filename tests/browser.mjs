@@ -3791,6 +3791,31 @@ for (const history of ['snapshot', 'redo']) {
   });
 }
 
+for (const route of ['redo continuation', 'undo split', 'indent']) {
+  test('inline keyboard: keep a continued command literal through ' + route, { skip: skip() }, async () => {
+    const pg = await inlineEditor('guided');
+    await cancelGuidedWord(pg, 'tab');
+    if (route === 'indent') {
+      await pg.evaluate(() => {
+        root.children.unshift(mkNode('Parent'));
+        buildIndex(root, null); markDirty(); render();
+        focusNodeAtOffset(root.children[1].id, 4);
+      });
+      await settle(pg);
+      await inlineKey(pg, 'Tab');
+      assert.equal(await pg.evaluate(() => root.children[0].children[0]?.text), '@tab');
+    }
+    await inlineKey(pg, 'l');
+    if (route === 'undo split') await inlineKey(pg, 'Enter');
+    if (route !== 'indent') await inlineKey(pg, 'Control+z');
+    if (route === 'redo continuation') await inlineKey(pg, 'Control+Shift+z');
+    assert.deepEqual(await inlineCaret(pg), [route === 'indent' ? -1 : 0, '@tabl', 5, true]);
+    await inlineKey(pg, 'e');
+    assert.deepEqual(await inlineCaret(pg), [route === 'indent' ? -1 : 0, '@table', 6, true]);
+    assert.equal(await pg.evaluate(() => window.builderVisits), 1);
+  });
+}
+
 test('inline keyboard: undo deletion restores cancellation with the literal', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
   await cancelGuidedWord(pg, 'tabl');
