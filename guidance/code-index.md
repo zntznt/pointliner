@@ -2094,11 +2094,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_slashApplyContent`
 - `slashApply`
 
-## shared grid size picker (used by BOTH /base and @table)
-
 [`src/legacy/command-menus-dialog-shell/grid-picker.js`](../src/legacy/command-menus-dialog-shell/grid-picker.js)
 
-- `sizePickerState` — Reuses the slash-menu popup element (no separate dialog): picking /base or
+- `sizePickerState` — @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
 - `SIZE_PICKER_MAX`
 - `isSizePickerOpen`
 - `openSizePicker`

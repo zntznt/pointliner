@@ -173,7 +173,8 @@ function onKeyDown(e, id, content, inspectEdit) {
   // none — an open menu would keep owning Enter/Tab at coordinates the caret has left,
   // eating the newline and teleporting the caret back on apply. Hide (cheap no-ops when
   // closed) and let the key fall through to its normal caret movement.
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+  if (e.key === 'Home' || e.key === 'End' ||
+      ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !isSizePickerOpen())) {
     hideInlineMenus();
   }
   if (pickerHandledKey()) return;
