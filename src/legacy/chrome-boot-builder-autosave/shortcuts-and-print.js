@@ -128,7 +128,7 @@ document.addEventListener('keydown', e => {
     if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && docLocation.directory && openTabs.length) {
       e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
     }
-    if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
+    if (ctrl && e.key==='f') { e.preventDefault(); document.getElementById('search-box').dispatchEvent(new Event('searchrequest')); }
     if (e.defaultPrevented) return;
     pointAndClipboardKeys();
     if (!e.defaultPrevented) outlineKeys(range);

@@ -11202,6 +11202,26 @@ test('key routing: Search Escape returns immediate and deferred typing to the sa
 test('key routing: All commands Escape returns immediate and deferred typing to the same caret', { skip: skip() },
   () => checkImmediateReturn('All commands', 'Control+k'));
 
+test('key routing: Find captures the point before blur can discard the selection', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await behindWindow(pg, null, { focus: null });
+  await pg.evaluate(() => focusNodeAtOffset(root.children[2].id, 2));
+  await settle(pg);
+  await pg.evaluate(() => {
+    const point = document.activeElement;
+    point.addEventListener('blur', () => getSelection().removeAllRanges(), { capture: true, once: true });
+  });
+  await pg.keyboard.press('Control+f');
+  await pg.keyboard.type('Three');
+  await settle(pg);
+  await pg.keyboard.press('Control+f');
+  await pg.keyboard.press('Escape');
+  await pg.keyboard.type('x');
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[2].text), 'Thxree');
+  assert.deepEqual(pageErrors, []);
+});
+
 test('key routing: Shift+F6 without a dock stays native', { skip: skip() }, async () => {
   const pg = await fresh();
   await behindWindow(pg, null, { focus: null });
