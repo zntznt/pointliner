@@ -13,3 +13,9 @@ Type `@date`, Escape, undo and type `@` again. Chromium suppressed the new build
 ## Verification
 
 Reproduce both failures with real input before fixing them. Compare focus, caret, announcements and highlights on wide and narrow screens in both themes. Check source wiring, mutations, tests, assembly, dependencies and independent architecture and behavior reviews. Roll back by reverting the reviewed change.
+
+## Ownership boundaries
+
+All four arrows resize while visible. Tab also confirms once. Escape only cancels. Home and End dismiss and move the caret normally. Preserve delegated shortcuts, including Undo. Check caret placement with surrounding text.
+
+Handback is one history step: Escape restores literal `@date`, Undo restores the original text, Redo restores the literal without opening UI. Continuing the restored word stays literal and is separately undoable. Test fresh typing after Undo independently of Redo. Replacing the entire word, even identically, starts a new interaction. Check both text and snapshot history restoration.

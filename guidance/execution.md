@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Inline keyboard ownership · PR #2088](execution/inline-keyboard.md), #2087.
+
 - [Calculation repair · PR #2086](execution/calculation-repair.md), #2085.
 
 - [Standalone rename · PR #2084](execution/standalone-rename.md), #2083.
