@@ -2449,13 +2449,14 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 #eb-done{flex:none;min-width:44px;font-size:var(--fs-lg);padding:0 4px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 1px}
 .eb-spacer{flex:1 1 auto}
-/* UXP-342: three pairs need 248px. In a narrower strip exactly two fill it, so no button is ever cut.
+/* UXP-342: three pairs need 248px, two need 163px. Below each, one fewer fills it: no button is cut.
    The strip is measured, not the window: a wider Done label or a notch takes its share first.
    It ends on a whole button, so the cue is a chevron beside it, not the shared fade over it. */
 #edit-bar>#eb-tools{flex:1 1 0;container-type:inline-size;scroll-snap-type:x mandatory;scroll-padding-inline:0;mask-image:none}
-.eb-pair{display:flex;gap:2px;scroll-snap-align:start}
+.eb-pair{display:flex;gap:2px;scroll-snap-align:start;scroll-snap-stop:always}
 .eb-pair>.eb-btn{flex:1}
 @container (max-width:247.9px){.eb-pair{width:calc(50% - 3.5px)}}
+@container (max-width:162.9px){.eb-pair{width:100%}}
 #edit-bar .eb-spacer{flex:none;display:flex;align-items:center;justify-content:center}
 #edit-bar::before,#edit-bar .eb-spacer::before{content:"";position:absolute;display:none;width:6px;height:6px;border:solid var(--fg);border-width:2px 2px 0 0;box-sizing:border-box;pointer-events:none;transform:rotate(45deg);margin-left:-4px}
 #edit-bar::before{transform:rotate(-135deg);margin-left:-6px}
