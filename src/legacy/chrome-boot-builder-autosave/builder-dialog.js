@@ -240,6 +240,7 @@ function openBuilder(origin) {
   });
   // Keyboard nav
   nav.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     const vis = visibleCmds();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -365,6 +366,7 @@ function openBuilder(origin) {
     }
   });
   searchEl.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       const first = nav.querySelector('.builder-item');
