@@ -35,6 +35,40 @@ intact but skips ancestor cleanup. Returning alone does neither.
 | Point / base / table | `content-events.js` schedules caret visibility separately. Guarded `onKeyDown` gives Enter/Space to embedded controls before editing; prevent even if repaint drops focus to body. Menu/Shift+F10 and M+Shift+L target this point. Base edit Escape reverts, M+Enter commits rather than zooms. Cell hosts own context menu, cell slash picker, navigation and edits; base wrapper skips cells. |
 | Inline, focus still in point | First open link, slash, brace (including lean), tag or emoji wins Up/Down, Escape hide, Enter/Tab apply. Link Shift+Enter is special, brace F1 helps. Unengaged tag Enter or emoji Enter/Tab hides and falls through. Size grid owns arrows, Enter/Tab and Escape even modified; Home/End pass, `gridDelegates` passes plain/Shift F6 and eligible chords, swallows other input. Otherwise point editing wins; Escape zooms out at offset or blurs, M+Shift+Backspace delegates point deletion. |
 
+### Shared insert forms
+
+[`openInsertDialog` contract](plans/shared-form-keys.md): 33 direct calls,
+not 33 distinct windows. The default host is `ioCard`.
+
+| Family | Calls | Doors and controls |
+| --- | ---: | --- |
+| Inline and cell | 6 | Link and image in each host; two formatting paths for links. All Commands uses separate mini-forms for link and image. |
+| Reusable editors | 9 | Dice, Markov, grammar, deck, oracle, estimate, math, sequence and query. Point insertion can nest these in All Commands; cells reuse a subset. Includes multiline definitions, chips, checkboxes and math's roll-up select. |
+| Points and views | 9 | Bulk tag, repeating dates, formula, number format, table view, rows as variables, total/repair, add card and add row. Table view combines grouped checks with editable columns. |
+| Document and workspace | 9 | Both new-document paths, save template, add to pack, units, calendar, check, aliases and random seed. Units and calendar include multiline fields. |
+
+- **Field first.** Stop non-Tab propagation even for protected keys: returning
+  alone can hand Enter to the pane or shortcuts to the outline. Only actionable
+  Escape (cancel) and Enter (submit once or explain refusal) prevent default.
+  Textarea Enter stays native unless M is held. Leave Space toggles and select
+  navigation native. Enter here means a **closed** select receiving the key,
+  not the browser's open picker. Prevented or IME keys must not trigger actions.
+- **Edits, not keys, drive previews.** Grouped checks update `cols` and the
+  roll-up picker updates `expr` before bubbling input refreshes sibling previews
+  and synchronizes controls. Single checks also refresh on change. `buildChipRow`
+  (also used by the separate Variable dialog) prevents mousedown to preserve
+  selection. Guarded Enter/Space should perform that same edit once, prevent
+  native activation and preserve the chip's input notification and focus policy.
+- **All Commands before backdrop.** `showNestedDialog` mounts in the pane,
+  skipping chips in Tab order. Tab traverses controls; Shift+Tab routes to the
+  active command. Neither the pane nor `ioBack` should redirect protected keys.
+  Pane Enter can click an enabled OK for a non-button; leave buttons native,
+  especially Cancel. Field Escape and Cancel click use the shell's draft-stashing
+  close. Escape reaching the pane stops there and uses `builderStepBack`.
+  Both routes restore the trigger and return to search, not the outline.
+  Success clears the draft and closes the builder. Guarded `ioBack` wraps Tab
+  only at card boundaries and handles remaining Escape, too late to guard the pane.
+
 ### Properties, Schedule and date cells
 
 [Local contract](plans/dialog-key-ownership.md): `dialogCommandKey` applies the same

@@ -277,6 +277,7 @@ function openBuilder(origin) {
   });
   // Pane: Shift+Tab back to nav, Escape closes
   pane.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     const form = e.target.closest('.builder-form');
     if (form && e.key === 'ArrowLeft' && e.target.matches('input, select')) return;
     if (form && e.key === 'Tab' && e.shiftKey && e.target !== form.querySelector('.builder-field-input')) return;

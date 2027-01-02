@@ -40990,7 +40990,7 @@ test('#1586 the chip and the variable card each run ONE action from both gesture
   const chip = fnBody(_src, 'buildChipRow');
   assert.match(chip, /b\.addEventListener\('mousedown', e => \{ e\.preventDefault\(\); act\(\); \}\);/,
     'the chip keeps mousedown + preventDefault, so the field keeps its caret (P3-3)');
-  assert.match(chip, /b\.addEventListener\('keydown', e => \{ if \(e\.key === 'Enter' \|\| e\.key === ' '\) \{ e\.preventDefault\(\); act\(\); \} \}\);/,
+  assert.match(chip, /b\.addEventListener\('keydown', e => \{\s+if \(!insertKeyAllowed\(e\)\) return;\s+if \(e\.key === 'Enter' \|\| e\.key === ' '\) \{ e\.preventDefault\(\); act\(\); \}\s+\}\);/,
     'and Enter/Space run the same closure');
   assert.doesNotMatch(chip, /addEventListener\('click'/, 'never converted to click (the caret invariant)');
   assert.match(between(chip, 'const act = () => {', '};'), /inp\.focus\(\);/,
