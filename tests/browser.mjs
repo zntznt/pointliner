@@ -1234,9 +1234,11 @@ test('search actions: star before debounce owns one step after prose and survive
   await pg.keyboard.press('ArrowDown');
   await pg.keyboard.press('Control+z');
   await checkBookmarks(pg, 'Guesthouse', ['Final'], 1, 1);
+  assert.equal(await pg.textContent('#flash-hint'), 'Forgot saved search “Guesthouse”');
   assert.equal(await pg.evaluate(() => root.children[0].text), 'Trainx');
   await pg.keyboard.press('Control+y');
   await checkBookmarks(pg, 'Guesthouse', ['Final', 'Guesthouse'], 2, 0);
+  assert.equal(await pg.textContent('#flash-hint'), 'Saved search “Guesthouse”');
   assert.deepEqual(await pg.evaluate(() => [root.children[0].text, searchQuery, searchTrace.applied,
     document.activeElement.id === 'search-box']), ['Trainx', 'Guesthouse', ['Guesthouse'], false]);
   assert.deepEqual(pageErrors, []);

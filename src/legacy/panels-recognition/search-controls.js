@@ -194,6 +194,7 @@ function forgetSavedSearch(q, { toggle = false } = {}) {
   const next = toggleSavedSearch(current, q);
   if (!toggle && next.length >= current.length) return;
   function apply(items) {
+    const added = items.length > (root.savedSearches || []).length;
     root.savedSearches = items;
     markDirty();
     const focused = document.activeElement;
@@ -202,6 +203,7 @@ function forgetSavedSearch(q, { toggle = false } = {}) {
     if (chip) document.getElementById('search-box').focus();
     else renderSavedSearches();
     syncSearchSave();
+    flashHint(added ? `Saved search “${q}”` : `Forgot saved search “${q}”`);
     if (chip) {
       const match = [...shSavedList.children].find(el => el.dataset.q === chip.dataset.q);
       const target = focused === chip ? match : match?.querySelector('.sh-chip-x');
@@ -211,7 +213,6 @@ function forgetSavedSearch(q, { toggle = false } = {}) {
   pushUndo(undefined, { kind: 'saved-search', prev: current, next, apply,
     size: JSON.stringify(current).length + JSON.stringify(next).length });
   apply(next);
-  flashHint(next.length > current.length ? `Saved search “${q}”` : `Forgot saved search “${q}”`);
   if (!toggle) document.getElementById('search-box').focus();
 }
 
