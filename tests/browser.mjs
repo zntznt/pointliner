@@ -3108,6 +3108,10 @@ async function protectedFormKeys(pg, target, keys = ['Enter', 'Escape']) {
     fields: [...ioCard.querySelectorAll('.io-field input, .io-field textarea, .io-field select')]
       .map(f => [f.id, f.value, f.checked, f.getAttribute('aria-invalid')]),
     refusal: ioCard.querySelector('.io-refusal')?.textContent,
+    search: ioCard.querySelector('.builder-search')?.value, said: window.said?.length,
+    selected: [...ioCard.querySelectorAll('.builder-item.active, .builder-item[aria-selected="true"]')]
+      .map(row => [row.dataset.i, row.className, row.getAttribute('aria-selected'), row.textContent]),
+    point: root.children[0]?.text, trigger: dialogSession.form?.trigger?.text,
     drafts: JSON.stringify(_insertDrafts), steps: undoStack.length, validations: window.diceValidations,
   }));
   const before = await state();
@@ -3133,6 +3137,365 @@ async function protectedFormKeys(pg, target, keys = ['Enter', 'Escape']) {
     }
   }
 }
+
+async function commandPage() {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.said = [];
+    const speak = announce;
+    announce = msg => { window.said.push(msg); return speak(msg); };
+    focusNodeAtOffset(root.children[0].id, 0);
+    launchBuilder();
+  });
+  await settle(pg);
+  return pg;
+}
+
+async function commandKeyStep(pg, chord, selector) {
+  await pg.keyboard.press(chord);
+  await settle(pg);
+  assert.ok(await pg.evaluate(s => document.activeElement.matches(s), selector), chord + ' → ' + selector);
+}
+
+async function headingByKey(pg, list, protect) {
+  await pg.keyboard.type('heading 1');
+  const target = pg.locator(list ? '.builder-item.active' : '.builder-search');
+  if (list) await commandKeyStep(pg, 'ArrowDown', '.builder-item.active');
+  assert.equal(await pg.locator('.builder-item.active .cmd-label').textContent(), 'Heading 1');
+  if (protect) await protectedFormKeys(pg, target, ['Enter']);
+  const steps = await pg.evaluate(() => undoStack.length);
+  await commandKeyStep(pg, 'Enter', '.node-content');
+  assert.deepEqual(await pg.evaluate(() => [ioBack.classList.contains('on'), root.children[0].text, undoStack.length]),
+    [false, '# Alpha', steps + 1]);
+  await pg.keyboard.press('ControlOrMeta+z'); await settle(pg);
+  assert.equal(await pg.evaluate(() => root.children[0].text), 'Alpha');
+}
+
+test('#2098 ordinary search and list keys navigate, dismiss, apply and undo once', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.keyboard.type('Alpha');
+  for (const list of [false, true]) {
+    await pg.evaluate(() => launchBuilder()); await settle(pg);
+    await commandKeyStep(pg, 'ArrowDown', '.builder-item.active[data-i="0"]');
+    await commandKeyStep(pg, 'ArrowDown', '.builder-item.active[data-i="1"]');
+    if (!list) await pg.locator('.builder-search').focus();
+    await commandKeyStep(pg, 'Escape', '.node-content');
+    await pg.evaluate(() => launchBuilder()); await settle(pg);
+    await headingByKey(pg, list, false);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 protected search keys leave filtering, completion and the next action intact', { skip: skip() }, async () => {
+  const pg = await commandPage();
+  const search = pg.locator('.builder-search');
+  await protectedFormKeys(pg, search, ['ArrowDown']);
+  await commandKeyStep(pg, 'ArrowDown', '.builder-item.active[data-i="0"]');
+  await commandKeyStep(pg, 'ArrowUp', '.builder-search');
+  await search.fill('zzzzzzzzz');
+  assert.equal(await pg.locator('.builder-item').count(), 0);
+  await protectedFormKeys(pg, search, ['Enter', 'ArrowDown', 'Escape']);
+  const n = await pg.evaluate(() => window.said.length);
+  await commandKeyStep(pg, 'Enter', '.builder-search');
+  assert.equal(await pg.evaluate(() => window.said.length), n + 1);
+  await search.fill('mat');
+  const ghost = await pg.locator('.builder-search-ghost').textContent();
+  assert.ok(ghost.length > 3);
+  await protectedFormKeys(pg, search, ['Tab', 'Shift+Tab', 'ArrowRight', 'ArrowDown', 'Escape', 'Enter']);
+  await commandKeyStep(pg, 'Tab', '#io-fld-expr');
+  assert.equal(await search.inputValue(), ghost);
+  await pg.locator('#io-fld-expr').fill('12');
+  await commandKeyStep(pg, 'Escape', '.builder-search');
+  await protectedFormKeys(pg, search, ['Shift+Tab']);
+  await commandKeyStep(pg, 'Shift+Tab', '.builder-item.active');
+  await commandKeyStep(pg, 'Enter', '#io-fld-expr');
+  assert.equal(await pg.locator('#io-fld-expr').inputValue(), '12');
+  await commandKeyStep(pg, 'Escape', '.builder-search');
+  await protectedFormKeys(pg, search, ['Escape']);
+  await commandKeyStep(pg, 'Escape', '.node-content');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 protected list keys preserve selection before ordinary paging and dismissal', { skip: skip() }, async () => {
+  const pg = await commandPage();
+  await commandKeyStep(pg, 'ArrowDown', '.builder-item.active');
+  const last = await pg.locator('.builder-item').count() - 1;
+  assert.ok(last > 9);
+  const active = pg.locator('.builder-item.active');
+  for (const [key, i] of [['ArrowDown', 1], ['PageDown', 9], ['PageUp', 1], ['End', last],
+    ['ArrowDown', last], ['ArrowUp', last - 1], ['Home', 0]]) {
+    await protectedFormKeys(pg, active, [key]);
+    await commandKeyStep(pg, key, '.builder-item.active[aria-selected="true"][data-i="' + i + '"]');
+  }
+  await protectedFormKeys(pg, active, ['Tab', 'ArrowRight', 'Escape']);
+  await commandKeyStep(pg, 'Escape', '.node-content');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 protected Enter cannot apply a filtered command from search or list', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.keyboard.type('Alpha');
+  for (const list of [false, true]) {
+    await pg.evaluate(() => launchBuilder()); await settle(pg);
+    await headingByKey(pg, list, true);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// Identify closures, not just preview HTML: a detached field can still do expensive work.
+async function recordMathPreviews(pg) {
+  await pg.evaluate(() => {
+    window.previews = [];
+    let serial = 0;
+    const open = openInsertDialog;
+    openInsertDialog = opts => {
+      const id = ++serial;
+      for (const f of opts.fields) if (f.preview && f.key === 'expr') {
+        const preview = f.preview;
+        f.preview = (value, all) => {
+          window.previews.push([id, value, all.decimals, all.sigfigs]);
+          return preview(value, all);
+        };
+      }
+      return open(opts);
+    };
+  });
+  return () => pg.evaluate(() => window.previews.splice(0));
+}
+
+test('#2098 only the current preview runs across card, Guide, builder and command switches', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const drain = await recordMathPreviews(pg);
+  const field = pg.locator('#io-fld-expr');
+  const trace = [];
+  for (const key of ['Escape', 'Enter']) {
+    await pg.evaluate(() => openMathDialog({ title: 'Math', onResult() {} })); await settle(pg);
+    await drain(); await field.fill('12');
+    trace.push(await drain());
+    await pg.keyboard.press(key); await settle(pg);
+    assert.equal(await field.count(), 0);
+  }
+  await pg.evaluate(() => openGuide()); await settle(pg);
+  await pg.locator('#io-card .guide-search').fill('math');
+  trace.push(await drain());
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.evaluate(() => { focusNodeAtOffset(root.children[0].id, 0); launchBuilder(); }); await settle(pg);
+  const search = pg.locator('.builder-search');
+  await search.fill('math');
+  trace.push(await drain());
+  for (const value of ['14', '15']) {
+    await commandKeyStep(pg, 'Enter', '#io-fld-expr');
+    await drain(); await field.fill(value);
+    trace.push(await drain());
+    if (value === '14') await commandKeyStep(pg, 'Escape', '.builder-search');
+  }
+  await search.fill('link');
+  await pg.locator('.builder-item.active').click(); await settle(pg);
+  await pg.locator('.builder-field-input').first().fill('example');
+  trace.push(await drain());
+  assert.deepEqual(trace, [[[1, '12', '', '']], [[2, '12', '', '']], [], [],
+    [[3, '14', '', '']], [[4, '15', '', '']], []]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 Math refreshes once after sibling changes and pointer and keyboard chips', { skip: skip() }, async () => {
+  const pg = await fresh();
+  const drain = await recordMathPreviews(pg);
+  await pg.evaluate(() => openMathDialog({ title: 'Math', expr: '12', onResult() {} })); await settle(pg);
+  await drain();
+  await pg.locator('#io-fld-decimals').fill('2');
+  await pg.locator('#io-fld-sigfigs').fill('3');
+  assert.deepEqual(await drain(), [[1, '12', '2', ''], [1, '12', '', '3']]);
+  const chip = pg.locator('.io-chip').filter({ hasText: /^π$/ });
+  await pg.locator('#io-fld-expr').press('End');
+  await chip.click();
+  await chip.press('Enter');
+  assert.equal(await pg.locator('#io-fld-expr').inputValue(), '12ππ');
+  assert.deepEqual(await drain(), [[1, '12π', '', '3'], [1, '12ππ', '', '3']]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+async function expectCommandError(pg, field) {
+  await settle(pg);
+  const error = await pg.evaluate(() => {
+    const notes = ioCard.querySelectorAll('.io-refusal');
+    const note = notes[0], active = document.activeElement;
+    const box = note?.getBoundingClientRect();
+    return {
+      count: notes.length, text: note?.textContent.trim(), said: window.said.splice(0),
+      visible: !!box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)?.closest('.io-refusal') === note,
+      invalid: [...ioCard.querySelectorAll('[aria-invalid="true"]')].map(f => f.id),
+      linked: !!note?.id && active.getAttribute('aria-errormessage') === note.id,
+      focus: active.id,
+    };
+  });
+  assert.equal(error.count, 1);
+  assert.ok(error.text && error.visible, JSON.stringify(error));
+  assert.deepEqual(error.said, [error.text]);
+  assert.deepEqual(error.invalid, field ? [field] : []);
+  if (field) {
+    assert.equal(error.focus, field);
+    assert.ok(error.linked);
+  }
+}
+
+async function mathCommand() {
+  const pg = await commandPage();
+  await pg.keyboard.type('math');
+  await commandKeyStep(pg, 'Enter', '#io-fld-expr');
+  await pg.evaluate(() => { window.said.length = 0; });
+  return pg;
+}
+
+test('#2098 enabled header refuses invalid Math without activating the disabled footer', { skip: skip() }, async () => {
+  const pg = await mathCommand();
+  const header = pg.locator('.builder-insert-btn'), ok = pg.locator('.builder-pane .io-foot .primary');
+  await pg.keyboard.type('2+');
+  assert.ok(await header.isEnabled());
+  assert.ok(await ok.isDisabled());
+  await ok.evaluate(b => { window.clicks = 0; b.addEventListener('click', () => window.clicks++); });
+  const before = await pg.evaluate(() => [toOpml(root), undoStack.length]);
+  await header.click();
+  await expectCommandError(pg, 'io-fld-expr');
+  assert.ok(await ok.isDisabled());
+  assert.equal(await pg.evaluate(() => window.clicks), 0);
+  await pg.locator('#io-fld-suffix').press('Enter');
+  await expectCommandError(pg, 'io-fld-expr');
+  assert.deepEqual(await pg.evaluate(() => [toOpml(root), undoStack.length]), before);
+  await pg.locator('#io-fld-expr').fill('2+2');
+  assert.equal(await pg.locator('#io-card').locator('.io-refusal, [aria-errormessage], [aria-invalid="true"]').count(), 0);
+  assert.ok(await ok.isEnabled());
+  await header.click(); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].math.map(m => m.expr), undoStack.length]), [['2+2'], before[1] + 1]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 empty Math refuses through footer and header, native Cancel returns to search', { skip: skip() }, async () => {
+  const pg = await mathCommand();
+  assert.equal(await pg.locator('#io-fld-expr').inputValue(), '');
+  const footer = pg.locator('.builder-pane .io-foot .primary');
+  assert.ok(await footer.isEnabled());
+  await footer.click();
+  await expectCommandError(pg, 'io-fld-expr');
+  await pg.locator('.builder-insert-btn').press('Enter');
+  await expectCommandError(pg, 'io-fld-expr');
+  await pg.locator('.builder-pane').getByRole('button', { name: 'Cancel', exact: true }).focus();
+  await commandKeyStep(pg, 'Enter', '.builder-search');
+  assert.equal(await pg.locator('#io-fld-expr').count(), 0);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+async function expressionRefusals(math) {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.said = []; window.saved = 0;
+    const open = openInsertDialog;
+    openInsertDialog = opts => { window.attribution = opts.validationField; return open(opts); };
+    announce = msg => window.said.push(msg);
+  });
+  await pg.evaluate(math => (math ? openMathDialog : openEstimateDialog)({ title: 'Test', onResult() { window.saved++; } }), math);
+  await settle(pg);
+  const field = pg.locator('#io-fld-expr');
+  await pg.keyboard.press('Enter');
+  await expectCommandError(pg, 'io-fld-expr');
+  await pg.keyboard.type('2+');
+  await pg.keyboard.press('Shift+ArrowLeft');
+  await protectedFormKeys(pg, field, ['Enter']);
+  assert.deepEqual(await pg.evaluate(() => window.said), []);
+  for (let i = 0; i < 2; i++) {
+    await pg.keyboard.press('Enter');
+    await expectCommandError(pg, 'io-fld-expr');
+    assert.deepEqual(await field.evaluate(f => [f.value, f.selectionStart, f.selectionEnd]), ['2+', 1, 2]);
+  }
+  await field.fill(math ? '2+2' : '5 to 10');
+  assert.equal(await pg.locator('#io-card').locator('.io-refusal, [aria-errormessage], [aria-invalid="true"]').count(), 0);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await field.count(), 0);
+  assert.deepEqual(await pg.evaluate(() => [window.attribution, window.saved]), ['expr', 1]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+}
+
+test('#2098 Math explicitly attributes validation and preserves the editing selection', { skip: skip() }, async () => {
+  await expressionRefusals(true);
+});
+
+test('#2098 Estimate explicitly attributes validation and preserves the editing selection', { skip: skip() }, async () => {
+  await expressionRefusals(false);
+});
+
+test('#2098 required fields precede validation and an expr key alone does not claim errors', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.said = []; announce = msg => window.said.push(msg);
+    openInsertDialog({ title: 'Test', validationField: 'expr', fields: [{ key: 'expr', label: 'Expression' },
+      { key: 'name', label: 'Name', required: true }], validate: () => false });
+  });
+  await settle(pg);
+  await pg.keyboard.press('Enter');
+  await expectCommandError(pg, 'io-fld-name');
+  await pg.keyboard.type('value');
+  await pg.keyboard.press('Enter');
+  await expectCommandError(pg, 'io-fld-expr');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  await pg.evaluate(() => openInsertDialog({ title: 'Other', fields: [{ key: 'expr', label: 'Expression' }],
+    validate: () => false }));
+  await settle(pg);
+  await pg.keyboard.press('Enter');
+  await expectCommandError(pg, null);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 Markov unknown start has one visible footer refusal until correction', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.said = []; window.saved = 0; announce = msg => window.said.push(msg);
+    openMarkovDialog({ title: 'Markov', def: 'A -> B 1\nB -> A 1', onResult() { window.saved++; } });
+  });
+  await settle(pg);
+  const start = pg.locator('#io-fld-start');
+  await start.fill('unknown');
+  for (let i = 0; i < 2; i++) {
+    await pg.keyboard.press('Enter');
+    await expectCommandError(pg, null);
+    assert.equal(await pg.locator('.io-foot .io-refusal').count(), 1);
+    assert.ok(await start.evaluate(f => f === document.activeElement));
+  }
+  await start.fill('A');
+  assert.equal(await pg.locator('.io-refusal').count(), 0);
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.equal(await pg.evaluate(() => window.saved), 1);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('#2098 changing the selected command never submits the previous Math form', { skip: skip() }, async () => {
+  const pg = await mathCommand();
+  const search = pg.locator('.builder-search');
+  for (const header of [true, false]) {
+    await pg.locator('#io-fld-expr').fill('2+2');
+    await search.fill('dice');
+    if (header) await pg.locator('.builder-insert-btn').click();
+    else await pg.keyboard.press('Enter');
+    await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [dialogSession.form?.cmd.id, root.children[0].text]), ['dice', '']);
+    await pg.locator('.builder-pane').getByRole('button', { name: 'Cancel', exact: true }).focus();
+    await commandKeyStep(pg, 'Enter', '.builder-search');
+    await search.fill('math');
+    await commandKeyStep(pg, 'Enter', '#io-fld-expr');
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
 
 test('#1836 shared forms: text refuses once, restores only matching raw drafts and clears on success', { skip: skip() }, async () => {
   const pg = await fresh();
