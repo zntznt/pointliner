@@ -6,6 +6,24 @@ means skip prevented events, composition and initial keyCode 229 (`commandKey`
 or equivalent). This is not a universal local guard. Repeat produces another
 event; redispatched Escape is a new event but **not** a second gesture.
 
+## Common behavioral contract
+
+- One gesture runs at most one intended command. Count writes and transitions,
+  including native clicks, redispatched Escape, repeats, cleanup and observers.
+- A canceled key cannot trigger another command, even if it reaches the target.
+  Keep propagation shields independent of command guards.
+- Composition and initial 229 belong to the input method. Synthetic probes
+  test routing, not native IME behavior. Distinguish deliberate focus repair
+  behind a window from a command.
+- Only the active surface acts. No stale previews, invalid draft changes,
+  stolen focus or edits behind a modal. List global exceptions here explicitly.
+- Dismissal restores focus and selection. Check the first input immediately
+  and after a frame. Keep intentional differences: Escape clears a focused
+  File query first but closes Guide.
+- Preserve native typing, scrolling, button activation and selection unless
+  a documented action owns that key. Check ordinary actions both in isolation
+  and as the first key after a protected event.
+
 ## Capture, before the target
 
 The first four rows are document listeners in manifest order, not priority order.
@@ -59,7 +77,14 @@ not 33 distinct windows. The default host is `ioCard`.
   (also used by the separate Variable dialog) prevents mousedown to preserve
   selection. Guarded Enter/Space should perform that same edit once, prevent
   native activation and preserve the chip's input notification and focus policy.
-- **All Commands before backdrop.** `showNestedDialog` mounts in the pane,
+- **All Commands before backdrop.** Search, list and pane each check
+  `commandKey` before acting. Search filters on input. Down enters the first
+  result; Shift+Tab enters the selected one. Tab completes the ghost unless
+  the selected form is already open, then enters the pane. Enter with no
+  matches announces the empty state. In the list, Up from the first row
+  returns to search; Home, End and eight-row page steps stay within bounds.
+  Right from either region or Tab from the list enters the pane.
+  `showNestedDialog` mounts in the pane,
   skipping chips in Tab order. Tab traverses controls; Shift+Tab routes to the
   active command. Neither the pane nor `ioBack` should redirect protected keys.
   Pane Enter can click an enabled OK for a non-button; leave buttons native,

@@ -24,11 +24,13 @@ function refuseDialogSave(input, why) {
     input.setAttribute('aria-errormessage', note.id);
     input.addEventListener('input', clearRefusal, true);
     input.focus();
+    note.scrollIntoView({ block: 'nearest' });   // focus alone may not move a field that already has it
   } else {
     const foot = ioCard.querySelector('.io-foot');
     ioCard.querySelector('.io-refusal-general')?.remove();
     note.classList.add('io-refusal-general');
-    if (foot) foot.before(note); else ioCard.appendChild(note);
+    if (foot) foot.prepend(note); else ioCard.appendChild(note);
+    if (foot?.nextElementSibling) note.scrollIntoView({ block: 'nearest' });   // guide text below can scroll this foot away
   }
   return false;
 }

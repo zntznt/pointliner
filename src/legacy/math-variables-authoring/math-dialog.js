@@ -140,6 +140,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: fmt ? !!fmt.time : inherits,
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     // Save accepts what typing {= …} promotes (makeBraceArtifact's scope: doc-wide vars + props), so a
     // formula ahead of its declaration saves and then reads "declared later", as the typed one does.
     validate: v => { const vars = saveScope(); return evalMath(expandAggExpr(v.expr, node, vars), vars) !== null; },

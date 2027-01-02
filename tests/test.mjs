@@ -30449,7 +30449,7 @@ test('dedicated GUIDE entries: the tag browser and per-pill format each have the
 test('#612 — chip rendering is unified through buildChipRow (shared + var dialog)', () => {
   assert.ok(GUIDE_SRC.includes('function buildChipRow('), 'the shared chip-row helper is gone');
   // openInsertDialog routes its field chips through the helper (not an inline forEach)…
-  assert.ok(GUIDE_SRC.includes('if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, validate))'),
+  assert.ok(GUIDE_SRC.includes('if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, refreshPreviews))'),
     'openInsertDialog must render f.chips through buildChipRow');
   // …and the bespoke var dialog routes VAR_CHIPS through the SAME helper (the maintenance fix).
   assert.ok(GUIDE_SRC.includes('buildChipRow(VAR_CHIPS, exprInp, validate)'),
@@ -35538,8 +35538,11 @@ test('#1178 the runner refreshes EVERY preview on ANY field, exactly once', () =
   // very change's comments describe the code they removed -- prose quoting the old form would disarm
   // the guard against the new one. (It did: writing the fix's own rationale turned both red.)
   const body = fnBody(NC, 'openInsertDialog');
-  assert.ok(/root\.addEventListener\('input', \(\) => _previewFns\.forEach\(fn => fn\(\)\)\);/.test(body),
-    'the root-level refresh must exist');
+  assert.match(body, /root\.querySelectorAll\('\.io-field'\)\.forEach\(field => field\.addEventListener\('input', refreshPreviews\)\);/,
+    'listen on each disposable field, including siblings with no preview of their own');
+  assert.doesNotMatch(body, /root\.addEventListener\('input'/, 'the reusable host must not retain a form');
+  assert.match(fnBody(body, 'refreshPreviews'), /_previewFns\.forEach\(fn => fn\(\)\);/,
+    'one input refreshes all previews, even a single preview');
   assert.ok(!/_previewFns\.length > 1/.test(body),
     'and must NOT be gated on a preview count — that gate is what made every fmt dialog stale');
   // The call site, not only the wiring: a second per-field listener would run each preview twice per
@@ -41779,7 +41782,10 @@ test('#1777 Edit variable lands on the value, and an Enter that cannot save says
   assert.match(fnBody(_src, 'openPropChip'), /openDueDateDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\)/, 'a date chip names its key');
   assert.match(fnBody(_src, 'openPropsDialog'), /const at = focusKey \? props\.findIndex\(p => p\.key\.trim\(\)\.toLowerCase\(\) === focusKey\) : -1;/, 'Properties finds the chip\'s row');
   assert.match(fnBody(_src, 'openDueDateDialog'), /const first = focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF;/, 'Schedule lands on the chip\'s date');
-  assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
+  const refusal = fnBody(_src, 'openInsertDialog');
+  assert.ok(refusal.includes("const v = vals(), at = opts.fields.find(f => f.required && !v[f.key]) || opts.fields.find(f => f.key === opts.validationField);"),
+    'an empty required field has priority over explicitly attributed validation');
+  assert.ok(refusal.includes("return refuseDialogSave(at && inputs[at.key], at ? `Not saved. ${at.label} is ${v[at.key] ? 'not valid' : 'required'}.` : 'Not saved. Check the fields above.');"),
     'the insert dialog sibling refuses out loud too');
 });
 

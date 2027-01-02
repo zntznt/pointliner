@@ -211,8 +211,19 @@ function openBuilder(origin) {
     }
     if (route === 'dialog') {
       if (!builderState?.content || !nodeById(builderState.nodeId)) { closeBuilder(); return; }
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); return; }
-      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
+      const form = dialogSession.form;
+      if (form) {
+        // Header Insert can still be pressed when the footer is disabled.
+        // Use the field's validation path, never a stale or detached form.
+        if (form.cmd !== cmd || form.pane !== pane) return;
+        if (!form.ok) pane.querySelector('input, textarea, .tpl-pick')?.focus();
+        else if (form.ok.isConnected && form.ok.closest('.builder-pane') === pane) {
+          form.submit();
+          // A general refusal has no named field to focus. Return to the draft.
+          if (dialogSession.form === form && !pane.contains(document.activeElement)) enterPane();
+        }
+        return;
+      }
       showNestedDialog(cmd, pane);
       return;
     }
@@ -240,6 +251,7 @@ function openBuilder(origin) {
   });
   // Keyboard nav
   nav.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     const vis = visibleCmds();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -294,8 +306,7 @@ function openBuilder(origin) {
       // keep its native activation. (#1464)
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
+      if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
@@ -365,6 +376,7 @@ function openBuilder(origin) {
     }
   });
   searchEl.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       const first = nav.querySelector('.builder-item');

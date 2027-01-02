@@ -2246,7 +2246,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
 #io-card [aria-invalid="true"]{border-color:var(--bad)}
 .io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
-.io-refusal-general{padding:0 16px 12px}
+#io-card :is(.builder-wrap,.builder-body,.builder-pane):has(.io-refusal[id]){scroll-padding:inherit}/* a named field's note clears the pane's sticky foot by the card's own inset */
+.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 4px);margin:0;padding-top:4px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -18718,11 +18719,13 @@ function refuseDialogSave(input, why) {
     input.setAttribute('aria-errormessage', note.id);
     input.addEventListener('input', clearRefusal, true);
     input.focus();
+    note.scrollIntoView({ block: 'nearest' });   // focus alone may not move a field that already has it
   } else {
     const foot = ioCard.querySelector('.io-foot');
     ioCard.querySelector('.io-refusal-general')?.remove();
     note.classList.add('io-refusal-general');
-    if (foot) foot.before(note); else ioCard.appendChild(note);
+    if (foot) foot.prepend(note); else ioCard.appendChild(note);
+    if (foot?.nextElementSibling) note.scrollIntoView({ block: 'nearest' });   // guide text below can scroll this foot away
   }
   return false;
 }
@@ -28120,7 +28123,7 @@ const ioCard = document.getElementById('io-card');
 // The one owner of the card's lifecycle: how it cancels, where focus goes back, the backdrop and the form in it.
 const dialogSession = (() => {
   let onCancel = null, returnTo = null;
-  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok }
+  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok, submit }
   const isOpen = () => ioBack.classList.contains('on');
   return {
     isOpen,
@@ -28137,7 +28140,7 @@ const dialogSession = (() => {
     close() { const ret = returnTo; onCancel = returnTo = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
     get form() { return form; },
     openForm(f) { form = Object.freeze(f); },
-    formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
+    formReady(ok, submit) { form = Object.freeze({ ...form, ok, submit }); },
     closeForm() { form = null; },
   };
 })();
@@ -28549,7 +28552,7 @@ function openInsertDialog(opts) {
       const _cid = 'io-fld-' + f.key; cb.id = _cid;
       const clab = document.createElement('label'); clab.textContent = f.label; clab.setAttribute('for', _cid);
       inputs[f.key] = cb;
-      cb.addEventListener('change', () => { validate(); _previewFns.forEach(fn => fn()); });
+      cb.addEventListener('change', () => { validate(); refreshPreviews(); });
       cb.addEventListener('keydown', fieldKeydown);
       wrap.append(cb, clab);
       if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
@@ -28568,7 +28571,7 @@ function openInsertDialog(opts) {
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = `io-fld-${f.key}-${j}`;
         const cl = document.createElement('label'); cl.textContent = o.label; cl.setAttribute('for', cb.id);
         // `input`, not `change`: a checkbox fires input first, and this target-phase listener must
-        // rewrite the fronted field BEFORE the root's bubbling listener re-previews and re-syncs.
+        // rewrite the fronted field BEFORE the fieldset's bubbling listener re-previews and re-syncs.
         cb.addEventListener('input', () => { f.onToggle(o.key, cb.checked, inputs); validate(); });
         cb.addEventListener('keydown', fieldKeydown);
         span.append(cb, cl); opts.appendChild(span);
@@ -28576,6 +28579,7 @@ function openInsertDialog(opts) {
       });
       // Typing in the fronted field moves the boxes too, so the two never disagree.
       const sync = () => {
+        if (!fs.isConnected) return;
         const all = {}; for (const k in inputs) all[k] = inputs[k].type === 'checkbox' ? inputs[k].checked : inputs[k].value;
         for (const [k, cb] of boxes) cb.checked = f.checked(k, all);
       };
@@ -28596,6 +28600,7 @@ function openInsertDialog(opts) {
       sel.addEventListener('input', () => { f.onPick(sel.value, inputs); validate(); });
       sel.addEventListener('keydown', fieldKeydown);
       const syncPick = () => {
+        if (!wrap.isConnected) return;
         const v = f.pick({ [f.front]: inputs[f.front].value });
         wrap.hidden = v == null;
         if (v == null) { const d = inputs[f.front].closest('details'); if (d) d.open = true; return; }
@@ -28650,19 +28655,24 @@ function openInsertDialog(opts) {
         prev.innerHTML = f.preview(inp.value, all);
       };
       _previewFns.push(updatePrev);
-      // #1178: NO per-field listener here. Every preview refreshes from the one root-level listener
-      // below, because a preview reads its SIBLINGS through `all` and a per-field listener leaves it
-      // stale. Registering both would also run each preview twice per keystroke, and the query
-      // dialog's previews execute real searches (queryRows / queryRowsFolder).
       updatePrev();
       wrap.appendChild(prev);
     }
-    if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, validate));
+    if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, refreshPreviews));
     if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
     // The preview stays outside the disclosure, so the result shows while the formula is closed.
     if (f.disclose) { const d = document.createElement('details'); d.className = 'io-disclose'; const s = document.createElement('summary'); s.textContent = f.disclose; d.append(s, wrap); root.append(...wrap.querySelectorAll(':scope > .io-preview'), d); return; }
     root.appendChild(wrap);
   });
+  // The card and builder pane outlive the form. Bubble on disposable fields instead, after
+  // target handlers update siblings (#1175). Even one preview can read every field (#1178).
+  // Chips dispatch non-bubbling input (which validates), then call this same refresh directly.
+  function refreshPreviews() {
+    if (!okBtn.isConnected) return;
+    _previewFns.forEach(fn => fn());
+  }
+  root.querySelectorAll('.io-field').forEach(field => field.addEventListener('input', refreshPreviews));
+
   // Nested in builder: skip chip buttons in Tab order so the user tabs
   // directly between text inputs and the Cancel/Insert buttons.
   if (isNested) root.querySelectorAll('.io-field button').forEach(b => { if (!b.classList.contains('io-btn')) b.setAttribute('tabindex', '-1'); });
@@ -28682,12 +28692,6 @@ function openInsertDialog(opts) {
     renderBuilderPaneInto(dialogSession.form.cmd, guideAfter);
   }
 
-  // UNCONDITIONAL: even a single preview may read its SIBLING fields through the second argument,
-  // and must answer for the form as it stands, not for one field of it (#1178).
-  // Runs during BUBBLING, so it lands after the target's own handlers — which is what makes `all`
-  // correct in the exclusiveWith case (#1175 blanks the partner field with no input event of its own).
-  root.addEventListener('input', () => _previewFns.forEach(fn => fn()));
-
   const vals = () => { const v = {}; for (const k in inputs) v[k] = inputs[k].type === 'checkbox' ? inputs[k].checked : inputs[k].value.trim(); return v; };
   // UXP-246: untrimmed, stringified, for the draft comparison — `vals()` trims, and comparing a
   // trimmed value against an untrimmed seed would read trailing whitespace as an edit worth keeping.
@@ -28700,10 +28704,10 @@ function openInsertDialog(opts) {
   }
   function submit() {
     if (!valid()) {
-      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks; opts.validate
-      // gives no reason, so only an empty required field can be named
-      const miss = opts.fields.find(f => f.required && !vals()[f.key]);
-      return refuseDialogSave(miss && inputs[miss.key], miss ? `Not saved. ${miss.label} is required.` : 'Not saved. Check the fields above.');
+      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks. It names an
+      // empty required field first, then the one opts.validate judges
+      const v = vals(), at = opts.fields.find(f => f.required && !v[f.key]) || opts.fields.find(f => f.key === opts.validationField);
+      return refuseDialogSave(at && inputs[at.key], at ? `Not saved. ${at.label} is ${v[at.key] ? 'not valid' : 'required'}.` : 'Not saved. Check the fields above.');
     }
     delete _insertDrafts[_draftKey];   // UXP-246: committed, so the kept draft has served its purpose
     opts.onSubmit(vals());
@@ -28714,7 +28718,7 @@ function openInsertDialog(opts) {
   // and global Escape are literally the same function rather than three copies that can drift.
   const cancel = _shell.close;
   if (isNested) {
-    dialogSession.formReady(okBtn);
+    dialogSession.formReady(okBtn, submit);
     // Nested in builder: builder manages its own scrim and focus; no global dialog state
   } else {
     validate();   // the rest of the non-nested setup (cancel, focus, aria, scrim) is the shell's
@@ -33979,6 +33983,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: !!(curFmt && curFmt.time),
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     validate: v => !!(v.expr && parseUncertain(v.expr, dlgVars)),
     onSubmit: v => {
       const rec = makeEstRoll(v.expr, dlgVars);
@@ -35106,6 +35111,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: fmt ? !!fmt.time : inherits,
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     // Save accepts what typing {= …} promotes (makeBraceArtifact's scope: doc-wide vars + props), so a
     // formula ahead of its declaration saves and then reads "declared later", as the typed one does.
     validate: v => { const vars = saveScope(); return evalMath(expandAggExpr(v.expr, node, vars), vars) !== null; },
@@ -50064,8 +50070,19 @@ function openBuilder(origin) {
     }
     if (route === 'dialog') {
       if (!builderState?.content || !nodeById(builderState.nodeId)) { closeBuilder(); return; }
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); return; }
-      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
+      const form = dialogSession.form;
+      if (form) {
+        // Header Insert can still be pressed when the footer is disabled.
+        // Use the field's validation path, never a stale or detached form.
+        if (form.cmd !== cmd || form.pane !== pane) return;
+        if (!form.ok) pane.querySelector('input, textarea, .tpl-pick')?.focus();
+        else if (form.ok.isConnected && form.ok.closest('.builder-pane') === pane) {
+          form.submit();
+          // A general refusal has no named field to focus. Return to the draft.
+          if (dialogSession.form === form && !pane.contains(document.activeElement)) enterPane();
+        }
+        return;
+      }
       showNestedDialog(cmd, pane);
       return;
     }
@@ -50093,6 +50110,7 @@ function openBuilder(origin) {
   });
   // Keyboard nav
   nav.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     const vis = visibleCmds();
     if (e.key === 'ArrowDown') {
       e.preventDefault();
@@ -50147,8 +50165,7 @@ function openBuilder(origin) {
       // keep its native activation. (#1464)
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
+      if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();
@@ -50218,6 +50235,7 @@ function openBuilder(origin) {
     }
   });
   searchEl.addEventListener('keydown', e => {
+    if (!commandKey(e)) return;
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       const first = nav.querySelector('.builder-item');
