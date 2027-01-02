@@ -28549,7 +28549,7 @@ function openInsertDialog(opts) {
       const _cid = 'io-fld-' + f.key; cb.id = _cid;
       const clab = document.createElement('label'); clab.textContent = f.label; clab.setAttribute('for', _cid);
       inputs[f.key] = cb;
-      cb.addEventListener('change', () => { validate(); _previewFns.forEach(fn => fn()); });
+      cb.addEventListener('change', () => { validate(); refreshPreviews(); });
       cb.addEventListener('keydown', fieldKeydown);
       wrap.append(cb, clab);
       if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
@@ -28568,7 +28568,7 @@ function openInsertDialog(opts) {
         const cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = `io-fld-${f.key}-${j}`;
         const cl = document.createElement('label'); cl.textContent = o.label; cl.setAttribute('for', cb.id);
         // `input`, not `change`: a checkbox fires input first, and this target-phase listener must
-        // rewrite the fronted field BEFORE the root's bubbling listener re-previews and re-syncs.
+        // rewrite the fronted field BEFORE the fieldset's bubbling listener re-previews and re-syncs.
         cb.addEventListener('input', () => { f.onToggle(o.key, cb.checked, inputs); validate(); });
         cb.addEventListener('keydown', fieldKeydown);
         span.append(cb, cl); opts.appendChild(span);
@@ -28576,6 +28576,7 @@ function openInsertDialog(opts) {
       });
       // Typing in the fronted field moves the boxes too, so the two never disagree.
       const sync = () => {
+        if (!fs.isConnected) return;
         const all = {}; for (const k in inputs) all[k] = inputs[k].type === 'checkbox' ? inputs[k].checked : inputs[k].value;
         for (const [k, cb] of boxes) cb.checked = f.checked(k, all);
       };
@@ -28596,6 +28597,7 @@ function openInsertDialog(opts) {
       sel.addEventListener('input', () => { f.onPick(sel.value, inputs); validate(); });
       sel.addEventListener('keydown', fieldKeydown);
       const syncPick = () => {
+        if (!wrap.isConnected) return;
         const v = f.pick({ [f.front]: inputs[f.front].value });
         wrap.hidden = v == null;
         if (v == null) { const d = inputs[f.front].closest('details'); if (d) d.open = true; return; }
@@ -28650,19 +28652,24 @@ function openInsertDialog(opts) {
         prev.innerHTML = f.preview(inp.value, all);
       };
       _previewFns.push(updatePrev);
-      // #1178: NO per-field listener here. Every preview refreshes from the one root-level listener
-      // below, because a preview reads its SIBLINGS through `all` and a per-field listener leaves it
-      // stale. Registering both would also run each preview twice per keystroke, and the query
-      // dialog's previews execute real searches (queryRows / queryRowsFolder).
       updatePrev();
       wrap.appendChild(prev);
     }
-    if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, validate));
+    if (f.chips) wrap.appendChild(buildChipRow(f.chips, inp, refreshPreviews));
     if (f.hint) { const h = document.createElement('div'); h.className = 'io-hint'; h.textContent = f.hint; wrap.appendChild(h); }
     // The preview stays outside the disclosure, so the result shows while the formula is closed.
     if (f.disclose) { const d = document.createElement('details'); d.className = 'io-disclose'; const s = document.createElement('summary'); s.textContent = f.disclose; d.append(s, wrap); root.append(...wrap.querySelectorAll(':scope > .io-preview'), d); return; }
     root.appendChild(wrap);
   });
+  // The card and builder pane outlive the form. Bubble on disposable fields instead, after
+  // target handlers update siblings (#1175). Even one preview can read every field (#1178).
+  // Chips dispatch non-bubbling input (which validates), then call this same refresh directly.
+  function refreshPreviews() {
+    if (!okBtn.isConnected) return;
+    _previewFns.forEach(fn => fn());
+  }
+  root.querySelectorAll('.io-field').forEach(field => field.addEventListener('input', refreshPreviews));
+
   // Nested in builder: skip chip buttons in Tab order so the user tabs
   // directly between text inputs and the Cancel/Insert buttons.
   if (isNested) root.querySelectorAll('.io-field button').forEach(b => { if (!b.classList.contains('io-btn')) b.setAttribute('tabindex', '-1'); });
@@ -28681,12 +28688,6 @@ function openInsertDialog(opts) {
     root.appendChild(guideAfter);
     renderBuilderPaneInto(dialogSession.form.cmd, guideAfter);
   }
-
-  // UNCONDITIONAL: even a single preview may read its SIBLING fields through the second argument,
-  // and must answer for the form as it stands, not for one field of it (#1178).
-  // Runs during BUBBLING, so it lands after the target's own handlers — which is what makes `all`
-  // correct in the exclusiveWith case (#1175 blanks the partner field with no input event of its own).
-  root.addEventListener('input', () => _previewFns.forEach(fn => fn()));
 
   const vals = () => { const v = {}; for (const k in inputs) v[k] = inputs[k].type === 'checkbox' ? inputs[k].checked : inputs[k].value.trim(); return v; };
   // UXP-246: untrimmed, stringified, for the draft comparison — `vals()` trims, and comparing a
