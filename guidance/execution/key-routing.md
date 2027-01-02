@@ -18,21 +18,25 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Freeze runtime inventory and baseline controls before implementation.",
+  "next": "Require independent reviews, green CI and release preflight for the current head. Merge only after approval. Report verified paths and limitations on #1836.",
   "items": [
     {
       "id": "A",
       "owner": "Inventory",
       "accept": "Map document, editor and competing local handlers including runtime registrations, capture, observers and repairs.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "guidance/key-routing-map.md: Two fresh boots and repeated document swaps and reopen cycles confirmed four document captures and one bubble, distinguishing observation, repair, claims and fallback."
+      ]
     },
     {
       "id": "B",
       "owner": "Characterization",
       "accept": "Record baseline gestures and order challenges including stopped propagation, redispatched Escape and focus recovery. Distinguish synthetic controls.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: On unchanged main both capture orders retained a stale menu loan after a stopped key. Search and All commands lost immediate typing. A claimed Escape dismissed Guide. Synthetic and real controls distinguished."
+      ]
     },
     {
       "id": "C",
@@ -42,7 +46,9 @@
         "A",
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/core/keyboard-precedence.test.mjs: Covered the full popup state matrix against window claims. Driven cases verify single dismissal, current-point commands, guarded choices, held arrows, composition and immediate input."
+      ]
     },
     {
       "id": "D",
@@ -52,7 +58,9 @@
         "B",
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Captures in both themes at 320, 390 and 1366 restored the original point at offset 6 after both immediate characters. Draft, range and native field checks passed. WebKit behavior and native limits documented in the map."
+      ]
     },
     {
       "id": "E",
@@ -64,7 +72,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/mutants.json: All 13 changed guards killed their mutants. Assembly current, dependency comparison clean. 2887 unit and architecture checks, 72 focused Chromium cases including all 28 #1836 regressions plus a nested form control passed. No automatic issue closure."
+      ]
     }
   ]
 }
