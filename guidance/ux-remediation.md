@@ -6891,10 +6891,10 @@ deletes a point, or nest the rows under it, which misses rows added later. Eithe
 
 ---
 
-## UXP-342 -- Done overlaps Move down on the narrow edit bar
+## UXP-342 -- Narrow edit bar: native keyboard verification
 
-**Status: open.** P3. At 320 CSS pixels in touch emulation, focus a point and
-inspect the right end of the editing controls. Done partly covers Move down
-and Undo is outside the visible area. Seen before and after the keyboard
-routing change. Check both themes, touch and hardware keyboard reachability
-and the space above a real phone keyboard before closing this separately.
+**Status: open.** P3. At 320 CSS pixels the strip clipped Move down and hid Undo;
+Done did not overlap the strip. #2092 pins Undo and Done and scrolls whole pairs.
+Chromium and WebKit passed geometry checks in both themes. Check the space above
+the software keyboard in Safari before closing this item. The simulator timed out
+before the app opened, so the browser measurements are not native evidence.

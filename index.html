@@ -296,7 +296,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    the strip absorb effectively all of it until the floor below. The floor is one button, so
    "⋯", which holds every other, always shows (P2). */
 #tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}
-#eb-tools{gap:4px}
+#eb-tools{gap:2px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
    Three bars have the same shape — a frame that must not change height, holding more controls
@@ -2616,9 +2616,22 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 .eb-btn{flex:0 1 44px;min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--bdr);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-xl);line-height:1;transition:background var(--dur-fast)}
 .eb-btn:active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-btn:disabled{opacity:.4;pointer-events:none}
-#eb-done{font-size:var(--fs-lg);padding:0 16px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 2px}
+#eb-undo{flex:none}
+#eb-done{flex:none;min-width:44px;font-size:var(--fs-lg);padding:0 4px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 1px}
 .eb-spacer{flex:1 1 auto}
+/* UXP-342: three pairs need 248px, two need 163px. Below each, one fewer fills it: no button is cut.
+   The strip is measured, not the window: a wider Done label or a notch takes its share first.
+   It ends on a whole button, so the cue is a chevron beside it, not the shared fade over it. */
+#edit-bar>#eb-tools{flex:1 1 0;container-type:inline-size;scroll-snap-type:x mandatory;scroll-padding-inline:0;mask-image:none}
+.eb-pair{display:flex;gap:2px;scroll-snap-align:start;scroll-snap-stop:always}
+.eb-pair>.eb-btn{flex:1}
+@container (max-width:247.9px){.eb-pair{width:calc(50% - 3.5px)}}
+@container (max-width:162.9px){.eb-pair{width:100%}}
+#edit-bar .eb-spacer{flex:none;display:flex;align-items:center;justify-content:center}
+#edit-bar::before,#edit-bar .eb-spacer::before{content:"";position:absolute;display:none;width:6px;height:6px;border:solid var(--fg);border-width:2px 2px 0 0;box-sizing:border-box;pointer-events:none;transform:rotate(45deg);margin-left:-4px}
+#edit-bar::before{transform:rotate(-135deg);margin-left:-6px}
+#edit-bar:has(.more-l)::before,#edit-bar .more-r+.eb-spacer::before{display:block}
 .nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 
 /* ============================ mobile & touch ============================ */
@@ -3404,25 +3417,28 @@ body:not(.v-guided) #file-menu .cmd-desc{display:none}
 <!-- touch edit bar: while a single point is being edited on touch, a strip of structural
      controls (outdent / indent / move up / move down) pinned above the on-screen keyboard,
      so reordering and nesting never need the fiddly bullet drag. Touch-only; hidden otherwise. -->
-<!-- UXP-259: the 8 tools scroll; Done does NOT. `.eb-btn` bottoms out at min-width:38px (a floor
-     tuned in #437 for SEVEN buttons), so at 320px the tail ran off the screen and Done — the only
-     labelled exit from edit mode, with no Escape key on touch — was untappable. The tools go in a
-     .scroll-strip and Done stays outside it, which is the toolbar's own shape: a frame that holds
-     position with exactly one element that yields. -->
+<!-- UXP-259, UXP-342: only the action pairs scroll, one whole pair at a time. Undo and Done stay
+     outside the strip: Done is the only labeled exit on touch (no Escape key), and Undo is the way
+     back from every button beside it. The spacer carries the "more this way" cue. -->
 <div id="edit-bar" role="toolbar" aria-label="Edit point" aria-hidden="true">
   <div id="eb-tools" class="scroll-strip">
-    <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
-    <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-insert" title="Insert a pill" aria-label="Insert a pill">@</button>
+      <button class="eb-btn" id="eb-todo" title="Toggle to-do" aria-label="Toggle to-do"><i class="fa-solid fa-square-check" aria-hidden="true"></i></button>
+    </span>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
-    <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-outdent" title="Outdent" aria-label="Outdent point"><i class="fa-solid fa-outdent" aria-hidden="true"></i></button>
+      <button class="eb-btn" id="eb-indent"  title="Indent"  aria-label="Indent point"><i class="fa-solid fa-indent" aria-hidden="true"></i></button>
+    </span>
     <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
-    <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
-    <span class="eb-sep"></span>
-    <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise) -->
+    <span class="eb-pair">
+      <button class="eb-btn" id="eb-up"   title="Move up"   aria-label="Move point up"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+      <button class="eb-btn" id="eb-down" title="Move down" aria-label="Move point down"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+    </span>
   </div>
   <span class="eb-spacer"></span>
+  <button class="eb-btn" id="eb-undo" title="Undo" aria-label="Undo"><i class="fa-solid fa-rotate-left" aria-hidden="true"></i></button><!-- ζ: the Ctrl/Cmd+Z twin for touch (dead on a phone otherwise) -->
   <button class="eb-btn" id="eb-done" title="Done editing" aria-label="Done editing">Done</button>
 </div>
 <!-- touch quick bar (#566): the one-handed play loop. Bottom-anchored on touch while in
@@ -23133,7 +23149,7 @@ function attachContentEvents(content, node) {
     if (refs.length && content.dataset.closedDock !== 'fn-panel') { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
     if (content.dataset.closedDock !== 'bl-panel') updateBlPanel(node.id);
   });
-  content.addEventListener('blur', () => {
+  content.addEventListener('blur', e => {
     if (_vlPreservingFocus) return;   // the virtual-list rebuild restores this focus itself
     // A caret-anchored picker interaction ({ / # / : menu tap) can pull focus off the
     // contenteditable for an instant — on touch, the blur precedes the SYNTHETIC mousedown
@@ -23143,6 +23159,11 @@ function attachContentEvents(content, node) {
     // the caret — don't exitEdit under it. This is the ONLY blur handler where a picker
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
+    const bar = e.relatedTarget?.closest?.('#edit-bar');
+    if (bar && content.dataset.editing) return holdForToolbar(bar);
+    finishBlur();
+  });
+  function finishBlur() {
     if (content.dataset.editing) exitEdit(content, node);
     delete content.dataset.closedDock;
     fnLocked = false;
@@ -23156,7 +23177,23 @@ function attachContentEvents(content, node) {
         if (nodeEl && !nodeEl.matches(':hover')) nodeEl.classList.remove('div-reveal');
       }, 80);
     }
-  });
+  }
+  // Keep the live selection across toolbar focus. Commit only on leaving both surfaces.
+  function holdForToolbar(bar) {
+    const sel = window.getSelection();
+    const range = sel?.rangeCount && content.contains(sel.getRangeAt(0).commonAncestorContainer)
+      ? sel.getRangeAt(0).cloneRange() : null;
+    bar.addEventListener('focusout', function leaveBar(event) {
+      if (bar.contains(event.relatedTarget)) return;
+      bar.removeEventListener('focusout', leaveBar);
+      if (!content.isConnected || !content.dataset.editing) return;
+      if (event.relatedTarget !== content) return finishBlur();
+      if (range) content.addEventListener('focus', () => {
+        sel.removeAllRanges();
+        sel.addRange(range);
+      }, { once: true });
+    });
+  }
   content.addEventListener('input', (e) => {
     if (!content.dataset.editing) return;
     // You can browse the outline freely now; working at the caret is what brings you back to it.
@@ -25200,24 +25237,34 @@ function editBarMove(fn) {
   // render()+focusNode re-enter the point; refresh disabled states next frame.
   requestAnimationFrame(updateEditBar);
 }
-// mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
-// invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
-// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
-// uncovered (Done swaps the bars), so touchend drops it.
+editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
+editBar.addEventListener('pointerdown', e => e.preventDefault());
+editBar.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
-  let px = 0, py = 0, armed = false;
-  el.addEventListener('mousedown', e => { e.preventDefault(); });
-  el.addEventListener('pointerdown', e => { e.preventDefault(); px = e.clientX; py = e.clientY; armed = true; });
-  el.addEventListener('pointerup', e => {
-    if (!armed) return;
-    armed = false;
-    if (Math.hypot(e.clientX - px, e.clientY - py) > 12) return;   // a scroll/drag, not a tap
+  const activate = () => {
+    if (el.disabled) return;
+    // A keyboard user may have moved through several controls before activation.
+    if (editBar.contains(document.activeElement)) {
+      const content = document.querySelector(`.node-content[data-id="${editBarTargetId()}"][data-editing]`);
+      if (!content) return;
+      content.focus();
+    }
     fn();
+  };
+  let press = null;
+  el.addEventListener('pointerdown', e => { press = e; });
+  el.addEventListener('pointerup', e => {
+    if (press?.pointerId !== e.pointerId) return;
+    const start = press;
+    press = null;
+    if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 12) return;
+    // Touch implicitly captures the pointer, even when the finger lifts outside the button.
+    if (e.pointerType && !el.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    activate();
   });
-  el.addEventListener('pointercancel', () => { armed = false; });
-  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
+  el.addEventListener('pointercancel', e => { if (press?.pointerId === e.pointerId) press = null; });
+  el.addEventListener('click', e => { if (e.detail === 0) activate(); }); // native keyboard and assistive activation only
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
@@ -25270,9 +25317,7 @@ ebBtn('eb-outdent', () => editBarMove(outdentNode));
 ebBtn('eb-indent',  () => editBarMove(indentNode));
 ebBtn('eb-up',   () => editBarMove(id => moveNode(id, -1)));
 ebBtn('eb-down', () => editBarMove(id => moveNode(id,  1)));
-// ζ: mid-edit undo for touch. Through ebBtn (mousedown+preventDefault) so the tap does not
-// blur-then-exit before undo() runs; undo() flushes the active text edit and applyEntry does a
-// full render/refocus (the same teardown the Ctrl/Cmd+Z path triggers), so this is caret-safe.
+// Keep the editor active until Undo flushes pending text.
 ebBtn('eb-undo', () => undo());
 ebBtn('eb-done', () => {
   const id = editBarTargetId();
@@ -25285,7 +25330,7 @@ document.addEventListener('focusin', e => {
   if (e.target?.classList?.contains('node-content')) requestAnimationFrame(updateEditBar);
 });
 document.addEventListener('focusout', e => {
-  if (e.target?.classList?.contains('node-content')) {
+  if (e.target?.classList?.contains('node-content') || editBar.contains(e.target)) {
     // Defer: focus may be moving to a bar button (which we preventDefault, so focus stays)
     // or to another point. Re-check after the dust settles.
     setTimeout(updateEditBar, 60);
@@ -38218,6 +38263,7 @@ function abandonActiveEdit() {
   if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
   if (node) refoldArtifacts(node);
   pointEdit.abandon();
+  return node;
 }
 function applyEntry(entry, intoStack, dir) {
   // Text and snapshot history detach every content element. An inline picker left open
@@ -38251,19 +38297,30 @@ function applyEntry(entry, intoStack, dir) {
   } else {
     const editing = pointEdit.id != null, now = snapshot();
     const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    // Hardware history from a toolbar button belongs to the editor it left.
+    if (editing && document.activeElement?.closest?.('#edit-bar')) {
+      document.querySelector(`.node-content[data-id="${here}"][data-editing]`)?.focus();
+    }
+    // Reuse the offset only for the same point with identical text.
+    const offset = editing && here === entry.at ? caretOffsetIfEditing(here) : null;
     intoStack.push(now);
-    abandonActiveEdit();
+    const priorText = abandonActiveEdit()?.text;
     restoreSnapshot(entry);
     markDirty(); render();
     // Back to what changed. Into its text only if it was open for the change and one is now, or a letter typed next lands
     // in a point nobody opened. A selection, a table cell or a strip's field keeps its own place.
     const parentOf = id => parentMap.get(id)?.id;
-    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
+    const restoredHere = nodeById(here);
+    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (restoredHere ? here : null);
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
-      if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
+      if (type) {
+        ensureRowVisible(to);
+        if (offset != null && to === here && restoredHere?.text === priorText) resumeAtOffset(to, offset);
+        else focusNode(to);
+      } else moveRowCursor(to);
     }
   }
   trimStack(intoStack);

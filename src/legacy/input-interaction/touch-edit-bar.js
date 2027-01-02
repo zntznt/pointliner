@@ -54,24 +54,34 @@ function editBarMove(fn) {
   // render()+focusNode re-enter the point; refresh disabled states next frame.
   requestAnimationFrame(updateEditBar);
 }
-// mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
-// invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
-// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
-// uncovered (Done swaps the bars), so touchend drops it.
+editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
+editBar.addEventListener('pointerdown', e => e.preventDefault());
+editBar.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
-  let px = 0, py = 0, armed = false;
-  el.addEventListener('mousedown', e => { e.preventDefault(); });
-  el.addEventListener('pointerdown', e => { e.preventDefault(); px = e.clientX; py = e.clientY; armed = true; });
-  el.addEventListener('pointerup', e => {
-    if (!armed) return;
-    armed = false;
-    if (Math.hypot(e.clientX - px, e.clientY - py) > 12) return;   // a scroll/drag, not a tap
+  const activate = () => {
+    if (el.disabled) return;
+    // A keyboard user may have moved through several controls before activation.
+    if (editBar.contains(document.activeElement)) {
+      const content = document.querySelector(`.node-content[data-id="${editBarTargetId()}"][data-editing]`);
+      if (!content) return;
+      content.focus();
+    }
     fn();
+  };
+  let press = null;
+  el.addEventListener('pointerdown', e => { press = e; });
+  el.addEventListener('pointerup', e => {
+    if (press?.pointerId !== e.pointerId) return;
+    const start = press;
+    press = null;
+    if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 12) return;
+    // Touch implicitly captures the pointer, even when the finger lifts outside the button.
+    if (e.pointerType && !el.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    activate();
   });
-  el.addEventListener('pointercancel', () => { armed = false; });
-  el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
+  el.addEventListener('pointercancel', e => { if (press?.pointerId === e.pointerId) press = null; });
+  el.addEventListener('click', e => { if (e.detail === 0) activate(); }); // native keyboard and assistive activation only
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
@@ -124,9 +134,7 @@ ebBtn('eb-outdent', () => editBarMove(outdentNode));
 ebBtn('eb-indent',  () => editBarMove(indentNode));
 ebBtn('eb-up',   () => editBarMove(id => moveNode(id, -1)));
 ebBtn('eb-down', () => editBarMove(id => moveNode(id,  1)));
-// ζ: mid-edit undo for touch. Through ebBtn (mousedown+preventDefault) so the tap does not
-// blur-then-exit before undo() runs; undo() flushes the active text edit and applyEntry does a
-// full render/refocus (the same teardown the Ctrl/Cmd+Z path triggers), so this is caret-safe.
+// Keep the editor active until Undo flushes pending text.
 ebBtn('eb-undo', () => undo());
 ebBtn('eb-done', () => {
   const id = editBarTargetId();
@@ -139,7 +147,7 @@ document.addEventListener('focusin', e => {
   if (e.target?.classList?.contains('node-content')) requestAnimationFrame(updateEditBar);
 });
 document.addEventListener('focusout', e => {
-  if (e.target?.classList?.contains('node-content')) {
+  if (e.target?.classList?.contains('node-content') || editBar.contains(e.target)) {
     // Defer: focus may be moving to a bar button (which we preventDefault, so focus stays)
     // or to another point. Re-check after the dust settles.
     setTimeout(updateEditBar, 60);

@@ -195,6 +195,7 @@ function abandonActiveEdit() {
   if (el) { delete el.dataset.editing; delete el.dataset.prevText; }
   if (node) refoldArtifacts(node);
   pointEdit.abandon();
+  return node;
 }
 function applyEntry(entry, intoStack, dir) {
   // Text and snapshot history detach every content element. An inline picker left open
@@ -228,19 +229,30 @@ function applyEntry(entry, intoStack, dir) {
   } else {
     const editing = pointEdit.id != null, now = snapshot();
     const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
+    // Hardware history from a toolbar button belongs to the editor it left.
+    if (editing && document.activeElement?.closest?.('#edit-bar')) {
+      document.querySelector(`.node-content[data-id="${here}"][data-editing]`)?.focus();
+    }
+    // Reuse the offset only for the same point with identical text.
+    const offset = editing && here === entry.at ? caretOffsetIfEditing(here) : null;
     intoStack.push(now);
-    abandonActiveEdit();
+    const priorText = abandonActiveEdit()?.text;
     restoreSnapshot(entry);
     markDirty(); render();
     // Back to what changed. Into its text only if it was open for the change and one is now, or a letter typed next lands
     // in a point nobody opened. A selection, a table cell or a strip's field keeps its own place.
     const parentOf = id => parentMap.get(id)?.id;
-    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (nodeById(here) ? here : null);
+    const restoredHere = nodeById(here);
+    let to = undoLanding(now.pieces, entry.pieces, entry.at, parentOf) ?? (restoredHere ? here : null);
     const type = editing && entry.open && to != null && to === entry.at && flatIndex.get(to) != null;
     while (to != null && flatIndex.get(to) == null) to = parentOf(to);   // folded away or hidden: the row it is under
     if (to == null) { if (zoomRoot.id) focusNode(zoomRoot.id); }
     else if (!pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) {
-      if (type) { ensureRowVisible(to); focusNode(to); } else moveRowCursor(to);
+      if (type) {
+        ensureRowVisible(to);
+        if (offset != null && to === here && restoredHere?.text === priorText) resumeAtOffset(to, offset);
+        else focusNode(to);
+      } else moveRowCursor(to);
     }
   }
   trimStack(intoStack);

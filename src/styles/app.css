@@ -125,7 +125,7 @@ button.active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var
    the strip absorb effectively all of it until the floor below. The floor is one button, so
    "⋯", which holds every other, always shows (P2). */
 #tbtn-cluster{gap:2px;padding:5px 5px 0 0;margin:-5px -5px 0 0;min-width:49px}
-#eb-tools{gap:4px}
+#eb-tools{gap:2px}
 #qb-tools{gap:4px}
 /* ── .scroll-strip: the one way a fixed bar yields (UXP-258, UXP-259) ────────────────────────
    Three bars have the same shape — a frame that must not change height, holding more controls
@@ -2445,9 +2445,22 @@ body.pointer-nav .node-cursor>.node-row{outline-color:transparent}
 .eb-btn{flex:0 1 44px;min-width:38px;height:40px;display:flex;align-items:center;justify-content:center;border:1px solid var(--bdr);border-radius:var(--r-md);background:transparent;color:var(--fg);font:inherit;font-size:var(--fs-xl);line-height:1;transition:background var(--dur-fast)}
 .eb-btn:active{background:color-mix(in srgb,var(--acc) 16%,transparent);color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
 .eb-btn:disabled{opacity:.4;pointer-events:none}
-#eb-done{font-size:var(--fs-lg);padding:0 16px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
-.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 2px}
+#eb-undo{flex:none}
+#eb-done{flex:none;min-width:44px;font-size:var(--fs-lg);padding:0 4px;color:var(--acc);border-color:color-mix(in srgb,var(--acc) 35%,transparent)}
+.eb-sep{width:1px;height:22px;background:var(--bdr);flex-shrink:0;margin:0 1px}
 .eb-spacer{flex:1 1 auto}
+/* UXP-342: three pairs need 248px, two need 163px. Below each, one fewer fills it: no button is cut.
+   The strip is measured, not the window: a wider Done label or a notch takes its share first.
+   It ends on a whole button, so the cue is a chevron beside it, not the shared fade over it. */
+#edit-bar>#eb-tools{flex:1 1 0;container-type:inline-size;scroll-snap-type:x mandatory;scroll-padding-inline:0;mask-image:none}
+.eb-pair{display:flex;gap:2px;scroll-snap-align:start;scroll-snap-stop:always}
+.eb-pair>.eb-btn{flex:1}
+@container (max-width:247.9px){.eb-pair{width:calc(50% - 3.5px)}}
+@container (max-width:162.9px){.eb-pair{width:100%}}
+#edit-bar .eb-spacer{flex:none;display:flex;align-items:center;justify-content:center}
+#edit-bar::before,#edit-bar .eb-spacer::before{content:"";position:absolute;display:none;width:6px;height:6px;border:solid var(--fg);border-width:2px 2px 0 0;box-sizing:border-box;pointer-events:none;transform:rotate(45deg);margin-left:-4px}
+#edit-bar::before{transform:rotate(-135deg);margin-left:-6px}
+#edit-bar:has(.more-l)::before,#edit-bar .more-r+.eb-spacer::before{display:block}
 .nsb-btn.danger:hover{background:color-mix(in srgb,var(--bad) 10%,transparent)}
 
 /* ============================ mobile & touch ============================ */

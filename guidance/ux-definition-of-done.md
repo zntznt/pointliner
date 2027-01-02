@@ -338,11 +338,10 @@ are why the control passes.
     clean — the same shape as #1133. The measurement returns how many controls it actually judged,
     and the CI gate asserts it is non-zero.
 
-**And one that does not belong in the generic driver at all:** on `#edit-bar`, calling `.focus()` on
-a button moves focus out of the point being edited, which **ends the edit and hides the bar** — so
-every reading after the first button comes from a hidden bar. The bar is tapped via
-`mousedown`+`preventDefault` (the caret invariant), so reach there is measured by *scrolling*, not
-focusing. A per-surface probe sometimes needs a different verb than the sweep.
+**Edit bar (#2092).** Check scrolling and keyboard focus separately. A tap preserves the
+editor caret. Moving focus into the toolbar keeps the edit live until activation or exit.
+Inspect whole pairs at each scroll stop and check that Undo and Done never scroll away.
+The original measurements below predate keyboard focus support.
 
 **Numbers of record.** Chromium, `hasTouch`. `before` is `c91028b` (the last build with the toolbar
 defects) and `af0ecbf` for the bars; `after` is `HEAD`.
