@@ -2076,10 +2076,11 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `slashMenu`
 - `slashState`
-- `isSlashMenuOpen` — "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
+- `isSlashMenuOpen` — Command list state excludes the grid and ignores the visible .on class — so in lean mode (where the panel never
 - `insertSigilNeedsSpace` — "/" opens the point-level menu, "@" opens the inline-insert menu.
-- `_dismissedRun` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
-- `checkSlash`
+- `_dismissedRun` — Node identity isolates documents. A fresh edit covering the sigil starts a new run,
+- `continuesDismissedRun`
+- `checkSlash` — A button forces the menu even for a bare mid-text trigger.
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
@@ -2096,8 +2097,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 [`src/legacy/command-menus-dialog-shell/grid-picker.js`](../src/legacy/command-menus-dialog-shell/grid-picker.js)
 
-- `sizePickerState` — @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
-- `SIZE_PICKER_MAX`
+- `SIZE_PICKER_MAX` — @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
 - `isSizePickerOpen`
 - `openSizePicker`
 - `renderSizePicker`

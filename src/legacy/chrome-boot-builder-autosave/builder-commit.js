@@ -141,6 +141,8 @@ function builderReturnTypedText() {
   // set here, and it may spell a pill longer than it was typed.
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
-  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  _dismissedRun = typed && st.trigger
+    ? new WeakMap([[node, { offset: offset - run, trigger: st.trigger }]])
+    : null;
   chromeReturn = { id: node.id, offset };
 }

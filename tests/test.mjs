@@ -26600,7 +26600,7 @@ test('DIAL: the 3-tier state machine + cycle + persistence is present', () => {
 
 test('DIAL: LEAN is the keyboard canvas — blind menu shows a one-line match tip, pencils hidden (lean only)', () => {
   // the / @ menu renders nothing in LEAN, but a one-line status tip names the current match (not a menu)
-  assert.ok(_src.includes('function isSlashMenuOpen() { return slashState != null; }'), 'isSlashMenuOpen must key off slashState, not the .on class');
+  assert.ok(_src.includes('function isSlashMenuOpen() { return slashState != null && !slashState.grid; }'), 'isSlashMenuOpen must key off slashState, not the .on class');
   assert.ok(_src.includes('if (!isLean()) { renderSlashMenu(); positionSlashMenu(content, slashOffset); }'), 'the blind-render guard (lean only) is missing');
   assert.ok(_src.includes('else renderLeanSlashTip();'), 'lean must render the one-line match tip instead of nothing (panel-review blocker fix)');
   assert.ok(/const msg = `\$\{cmd\.label\}[\s\S]*announce\(msg\)/.test(fnBody(_src, 'renderLeanSlashTip')), 'the lean tip must name the current match AND announce it to AT');
@@ -31327,7 +31327,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1131709;
+  const MAX_COMMENT_BYTES = 1131383;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

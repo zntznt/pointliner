@@ -1,7 +1,7 @@
 
 let _slashApplyContent = null;   // #1464 B3: see slashApply
 function slashApply() {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   if (slashState.cell) { cellSlashApply(); return; }
   const { nodeId, content, slashOffset, activeIdx, matches, trigger, query, rawArg, stripLen, tailInsert } = slashState;
   const cmd = matches[activeIdx];

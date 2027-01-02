@@ -72,9 +72,10 @@ function roveTo(from, to) {
 }
 
 function hideSlashMenu() {
-  if (isSizePickerOpen()) closeSizePicker();
-  slashState?.content?.removeAttribute('aria-activedescendant');
-  slashState?.content?.removeAttribute('aria-controls');
+  const state = slashState;
+  if (state?.grid) return state.close();
+  state?.content?.removeAttribute('aria-activedescendant');
+  state?.content?.removeAttribute('aria-controls');
   slashMenu.classList.remove('on');
   leanSlashTip?.classList.remove('on');
   _leanSlashSaid = null;

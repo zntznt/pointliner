@@ -157,7 +157,7 @@ function attachContentEvents(content, node) {
     // length run, and a menu opened mid-composition would splice at stale offsets.
     // Hide, skip the triggers, and let compositionend re-derive on the committed text.
     if (e.isComposing) { hideInlineMenus(); return; }
-    checkSlash(content, node.id);
+    checkSlash(content, node.id, { inserted: e.data });
     checkLinkTrigger(content, node.id);
     checkBraceTrigger(content, node.id);
     checkTagTrigger(content, node.id);
@@ -170,11 +170,11 @@ function attachContentEvents(content, node) {
   // then re-run the trigger chain: the input events were composition-gated, and in
   // some browsers no post-compositionend input fires, so this is the one place the
   // pickers can re-derive against the committed text.
-  content.addEventListener('compositionend', () => {
+  content.addEventListener('compositionend', e => {
     if (!content.dataset.editing) return;
     syncBuffer();
     if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
-    checkSlash(content, node.id);
+    checkSlash(content, node.id, { inserted: e.data });
     checkLinkTrigger(content, node.id);
     checkBraceTrigger(content, node.id);
     checkTagTrigger(content, node.id);

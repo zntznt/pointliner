@@ -35,7 +35,6 @@ function adoptDoc(newRoot, { fileName: fname = 'unsaved', fileHandle: fh = null,
   // _showingExamples is already false by the end of boot, and the chooser also blocks autosave.
   // Only first run's own blank document, adopted under the chooser it just opened, keeps it.
   if (_welcomeOpen && !keepWelcome) closeIo();
-  hideInlineMenus();
   forgetDocumentCaret();
   retireFileReopen();
   root = newRoot;

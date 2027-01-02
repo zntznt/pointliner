@@ -1,9 +1,8 @@
 
 // @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
 // The default is 3×3 including the header.
-let sizePickerState = null;
 const SIZE_PICKER_MAX = 8;
-function isSizePickerOpen() { return !!sizePickerState; }
+function isSizePickerOpen() { return !!slashState?.grid; }
 
 function openSizePicker(content, slashOffset, onConfirm) {
   // Reuse the spawning slash/@ popup's caret anchor: the picker is the SAME element,
@@ -14,7 +13,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
   const left = slashMenu.style.left, top = slashMenu.style.top;
   hideSlashMenu();
   const picker = { rows: 3, cols: 3, onConfirm, content, slashOffset };
-  sizePickerState = picker;
+  slashState = { grid: picker, close: closeSizePicker };
   renderSizePicker();
   slashMenu.style.left = left;
   slashMenu.style.top = top;
@@ -22,7 +21,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
   // The grid popup is narrower than the command list, so the menu's right-edge
   // overflow correction can only over-shift; nudge back on-screen if needed.
   requestAnimationFrame(() => {
-    if (sizePickerState !== picker || picker.wrap.parentNode !== slashMenu) return;
+    if (slashState?.grid !== picker || picker.wrap.parentNode !== slashMenu) return;
     const mr = slashMenu.getBoundingClientRect();
     if (mr.right  > window.innerWidth  - 8) slashMenu.style.left = (window.innerWidth  - mr.width  - 8) + 'px';
     if (mr.bottom > usableBottom()) slashMenu.style.top  = Math.max(8, usableBottom() - mr.height) + 'px';
@@ -30,6 +29,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
 }
 
 function renderSizePicker() {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   const { rows, cols } = sizePickerState;
   slashMenu.innerHTML = '';
@@ -46,12 +46,12 @@ function renderSizePicker() {
     const cell = document.createElement('div');
     cell.className = 'sp-cell' + (r < rows && c < cols ? ' on' : '');
     cell.addEventListener('mouseenter', e => {
-      if (sizePickerState?.wrap !== wrap || !realHover(e)) return;
+      if (slashState?.grid?.wrap !== wrap || !realHover(e)) return;
       sizePickerState.rows = r + 1; sizePickerState.cols = c + 1;
       renderSizePicker();
     });
     cell.addEventListener('mousedown', e => {
-      if (sizePickerState?.wrap !== wrap) return;
+      if (slashState?.grid?.wrap !== wrap) return;
       e.preventDefault();
       sizePickerState.rows = r + 1; sizePickerState.cols = c + 1;
       sizePickerConfirm();
@@ -72,6 +72,7 @@ function renderSizePicker() {
 }
 
 function sizePickerMove(dRow, dCol) {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   sizePickerState.rows = Math.max(1, Math.min(SIZE_PICKER_MAX, sizePickerState.rows + dRow));
   sizePickerState.cols = Math.max(1, Math.min(SIZE_PICKER_MAX, sizePickerState.cols + dCol));
@@ -79,6 +80,7 @@ function sizePickerMove(dRow, dCol) {
 }
 
 function sizePickerConfirm() {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   const { rows, cols, onConfirm } = sizePickerState;
   closeSizePicker();
@@ -86,9 +88,9 @@ function sizePickerConfirm() {
 }
 
 function closeSizePicker() {
-  if (!sizePickerState) return;
-  const { wrap } = sizePickerState;
-  sizePickerState = null;
+  if (!isSizePickerOpen()) return;
+  const { wrap } = slashState.grid;
+  slashState = null;
   slashMenu.classList.remove('sp-mode');
   if (wrap.parentNode !== slashMenu) return;
   wrap.remove();

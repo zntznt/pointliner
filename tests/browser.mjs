@@ -2108,7 +2108,7 @@ test('#1912 a pointer resting on a caret menu never takes the highlight back fro
     { name: 'brace', rows: '#brace-menu .bm-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.keyboard.type('{', { delay: 5 }); } },
     { name: 'link', rows: '#lp-menu .lp-item', key: 'ArrowDown', open: async () => { await editLast(['Alpha', 'Alps', '']); await pg.keyboard.type('[[Al', { delay: 5 }); } },
     { name: 'slash', rows: '#slash-menu .cmd-item', key: 'ArrowDown', open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('/', { delay: 5 }); } },
-    { name: 'size', rows: '#size-picker .sp-cell', key: 'ArrowRight', hi: () => pg.evaluate(() => sizePickerState && sizePickerState.cols),
+    { name: 'size', rows: '#size-picker .sp-cell', key: 'ArrowRight', hi: () => pg.evaluate(() => slashState?.grid?.cols),
       open: async () => { await editLast(['']); await pg.evaluate(() => { verbosity = 'standard'; }); await pg.keyboard.type('@table', { delay: 5 }); await settle(pg);
         await pg.evaluate(() => { slashState.activeIdx = slashState.matches.findIndex(c => c.id === 'table'); slashApply(); }); } },   // @rolltable ranks first
     { name: 'tree', rows: '#tp-list .tp-row', key: 'ArrowDown', open: async () => { await editLast(['one', 'two', 'three', 'four']); await pg.keyboard.press('Escape'); await pg.evaluate(() => openRefileDialog(root.children[3].id)); } },
@@ -3632,7 +3632,7 @@ async function gridExit(pg, index, text, offset) {
   });
 }
 
-async function cancelDate(pg, query = 'date') {
+async function cancelGuidedWord(pg, query = 'date') {
   await pg.keyboard.type('@');
   await waitFn(pg, () => document.activeElement.matches('.builder-search'));
   await pg.keyboard.type(query);
@@ -3659,7 +3659,7 @@ test('inline keyboard: Home retires the table grid before typing and Enter', { s
 
 test('inline keyboard: undo cancelled @date then retype @ at the same offset', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg);
+  await cancelGuidedWord(pg);
   await inlineKey(pg, 'Control+z');
   assert.deepEqual(await inlineHistory(pg), [['', 'Other'], 0, 1]);
   assert.deepEqual(await inlineCaret(pg), [0, '', 0, true]);
@@ -3744,7 +3744,7 @@ test('inline keyboard: grid delegates Undo and releases the shared menu', { skip
 
 test('inline keyboard: redo restores literal text, continuation undoes separately', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg);
+  await cancelGuidedWord(pg);
   await inlineKey(pg, 'Control+z');
   await inlineKey(pg, 'Control+Shift+z');
   assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 0]);
@@ -3756,12 +3756,12 @@ test('inline keyboard: redo restores literal text, continuation undoes separatel
   assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 1]);
 });
 
-for (const replacement of ['@', '/', '@date']) {
+for (const replacement of ['@', '/', '@table']) {
   test(`inline keyboard: replace selected cancelled word with ${replacement}`, { skip: skip() }, async () => {
     const pg = await inlineEditor('guided');
-    await cancelDate(pg);
+    await cancelGuidedWord(pg, 'table');
     await inlineKey(pg, 'Shift+Home');
-    assert.equal(await pg.evaluate(() => getSelection().toString()), '@date');
+    assert.equal(await pg.evaluate(() => getSelection().toString()), '@table');
     await pg.keyboard.insertText(replacement);
     await expectBuilder(pg, replacement[0], 0, 2, replacement.slice(1));
   });
@@ -3769,7 +3769,7 @@ for (const replacement of ['@', '/', '@date']) {
 
 test('inline keyboard: same point ID in a new document does not inherit cancellation', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg);
+  await cancelGuidedWord(pg);
   await adoptInlineCopy(pg, '');
   await pg.keyboard.type('@');
   await expectBuilder(pg, '@', 0, 2);
@@ -3777,7 +3777,7 @@ test('inline keyboard: same point ID in a new document does not inherit cancella
 
 test('inline keyboard: snapshot undo returns to a literal word, not a trapped offset', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg);
+  await cancelGuidedWord(pg);
   await inlineKey(pg, 'Enter');
   assert.equal(await pg.evaluate(() => undoStack.at(-1).kind), 'snapshot');
   await inlineKey(pg, 'Control+z');
@@ -3790,11 +3790,11 @@ test('inline keyboard: snapshot undo returns to a literal word, not a trapped of
 
 test('inline keyboard: literal continuation then a fresh word', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg, 'dat');
+  await cancelGuidedWord(pg, 'tabl');
   await inlineKey(pg, 'e'); // Still a matching command, unlike a suffix with no matches.
-  assert.deepEqual(await inlineCaret(pg), [0, '@date', 5, true]);
-  await pg.keyboard.type(' @d');
-  await expectBuilder(pg, '@', 6, 2, 'd');
+  assert.deepEqual(await inlineCaret(pg), [0, '@table', 6, true]);
+  await pg.keyboard.type(' @t');
+  await expectBuilder(pg, '@', 7, 2, 't');
 });
 
 test('inline keyboard: slash in prose stays literal and forced insert still opens', { skip: skip() }, async () => {
@@ -3812,7 +3812,7 @@ test('inline keyboard: slash in prose stays literal and forced insert still open
 
 test('inline keyboard: composition waits for the committed trigger after undo', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
-  await cancelDate(pg);
+  await cancelGuidedWord(pg);
   await inlineKey(pg, 'Control+z');
   const cdp = await pg.context().newCDPSession(pg);
   await cdp.send('Input.imeSetComposition', { text: '@', selectionStart: 1, selectionEnd: 1 });
