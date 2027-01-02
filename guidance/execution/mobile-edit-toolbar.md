@@ -18,14 +18,16 @@
     "ux"
   ],
   "blockers": [],
-  "next": "Verify baseline geometry and agree the action group contract before implementation.",
+  "next": "Replay final standalone build with WebKit and software keyboard, record limitations, complete dependency and mutation checks and obtain independent reviews before release.",
   "items": [
     {
       "id": "A",
       "owner": "Geometry",
       "accept": "Characterize the current strip and verify geometry, focus and hit targets at rest, after scrolling in both directions and after resize. Include the first, middle, last and nested points and actual DOM containment.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Reproduced clipping at 320px before changes. Verified start, end, resize, nested and sibling geometry with actual button hits and focus."
+      ]
     },
     {
       "id": "B",
@@ -34,7 +36,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: In Chromium, Undo and Done remain visible at 320px. Three whole pair stops passed at 125% type with simulated insets. Both themes passed the width sweep; all actions fit from 359px in the measured configuration."
+      ]
     },
     {
       "id": "C",
@@ -43,7 +47,9 @@
       "requires": [
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: 17 focused Chromium cases passed, including canceled releases, empty Undo, disabled targets, Move and Undo caret retention, Space, Enter, structural Tab and delayed blur."
+      ]
     },
     {
       "id": "D",
