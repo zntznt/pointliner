@@ -113,7 +113,7 @@ function attachContentEvents(content, node) {
     if (refs.length && content.dataset.closedDock !== 'fn-panel') { fnLocked = true; showFnPanel(node.id); } else hideFnPanel();
     if (content.dataset.closedDock !== 'bl-panel') updateBlPanel(node.id);
   });
-  content.addEventListener('blur', () => {
+  content.addEventListener('blur', e => {
     if (_vlPreservingFocus) return;   // the virtual-list rebuild restores this focus itself
     // A caret-anchored picker interaction ({ / # / : menu tap) can pull focus off the
     // contenteditable for an instant — on touch, the blur precedes the SYNTHETIC mousedown
@@ -123,6 +123,10 @@ function attachContentEvents(content, node) {
     // the caret — don't exitEdit under it. This is the ONLY blur handler where a picker
     // can be open: the base branch never wires the input listener that opens them.
     if (_pickerMousedownActive) return;
+    if (content.dataset.editing && holdEditForBar(content, e.relatedTarget, finishBlur)) return;
+    finishBlur();
+  });
+  function finishBlur() {
     if (content.dataset.editing) exitEdit(content, node);
     delete content.dataset.closedDock;
     fnLocked = false;
@@ -136,7 +140,7 @@ function attachContentEvents(content, node) {
         if (nodeEl && !nodeEl.matches(':hover')) nodeEl.classList.remove('div-reveal');
       }, 80);
     }
-  });
+  }
   content.addEventListener('input', (e) => {
     if (!content.dataset.editing) return;
     // You can browse the outline freely now; working at the caret is what brings you back to it.

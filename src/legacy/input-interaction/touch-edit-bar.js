@@ -54,24 +54,51 @@ function editBarMove(fn) {
   // render()+focusNode re-enter the point; refresh disabled states next frame.
   requestAnimationFrame(updateEditBar);
 }
-// mousedown/pointerdown + preventDefault: act WITHOUT blurring the contenteditable (the caret
-// invariant — a click would blur first, exit edit, and hide the bar before the move ran).
-// The ACTION runs on pointerup gated on movement slop: a scroll that starts on a bar button never
-// fires it, and lifting off cancels. The tap's click comes later and lands on whatever the action
-// uncovered (Done swaps the bars), so touchend drops it.
+// Keyboard focus may visit several buttons before activation. Leaving both surfaces commits normally.
+let barEdit = null;
+function holdEditForBar(content, target, finishBlur) {
+  if (!editBar.contains(target)) return false;
+  barEdit = { content, offset: getCaretOffset(content), finishBlur };
+  return true;
+}
+editBar.addEventListener('focusout', e => {
+  if (!barEdit || editBar.contains(e.relatedTarget)) return;
+  const { content, finishBlur } = barEdit;
+  barEdit = null;
+  if (content !== e.relatedTarget && content.isConnected && content.dataset.editing) finishBlur();
+});
+editBar.addEventListener('mousedown', e => e.preventDefault()); // gaps and disabled directions too
 function ebBtn(elId, fn) {
   const el = document.getElementById(elId);
-  let px = 0, py = 0, armed = false;
-  el.addEventListener('mousedown', e => { e.preventDefault(); });
-  el.addEventListener('pointerdown', e => { e.preventDefault(); px = e.clientX; py = e.clientY; armed = true; });
-  el.addEventListener('pointerup', e => {
-    if (!armed) return;
-    armed = false;
-    if (Math.hypot(e.clientX - px, e.clientY - py) > 12) return;   // a scroll/drag, not a tap
+  const activate = () => {
+    if (el.disabled) return;
+    if (barEdit) {
+      const { content, offset } = barEdit;
+      if (!content.isConnected || !content.dataset.editing) return;
+      content.focus();
+      setCaretByOffset(content, offset);
+    }
+    const before = document.activeElement;
+    const offset = elId === 'eb-undo' && before.matches('.node-content[data-editing]') ? getCaretOffset(before) : null;
     fn();
+    const after = document.activeElement;
+    if (offset != null && after !== before && after.matches('.node-content[data-editing]') &&
+        after.dataset.id === before.dataset.id) setCaretByOffset(after, offset);
+  };
+  let press = null;
+  el.addEventListener('pointerdown', e => { e.preventDefault(); press = e; });
+  el.addEventListener('pointerup', e => {
+    if (press?.pointerId !== e.pointerId) return;
+    const start = press;
+    press = null;
+    if (Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) > 12) return;
+    // Touch implicitly captures the pointer, even when the finger lifts outside the button.
+    if (e.pointerType && !el.contains(document.elementFromPoint(e.clientX, e.clientY))) return;
+    activate();
   });
-  el.addEventListener('pointercancel', () => { armed = false; });
+  el.addEventListener('pointercancel', e => { if (press?.pointerId === e.pointerId) press = null; });
   el.addEventListener('touchend', e => { if (e.cancelable) e.preventDefault(); });
+  el.addEventListener('click', e => { if (e.detail === 0) activate(); }); // native keyboard and assistive activation only
 }
 // UXP-105: the touch insert door. Inline pills (dice/grammar/var/math/link) are otherwise reachable on
 // touch only by typing '@' on the soft keyboard. This button types a real '@' at the caret via
