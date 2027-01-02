@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Active command form · PR #2098](execution/active-command-form.md), #1836 and #2097.
+
 - [Shared form keys · PR #2096](execution/shared-form-keys.md), #1836.
 
 - [Dialog keyboard ownership · PR #2095](execution/dialog-key-ownership.md), #1836.
