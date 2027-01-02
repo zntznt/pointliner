@@ -6888,3 +6888,13 @@ whatever is said, does exactly that, and compares the number, over 168 lists, pa
 
 A button that does it in one step. Two reviews disagreed on the shape: move the total up to the parent, which
 deletes a point, or nest the rows under it, which misses rows added later. Either rewrites the person's list.
+
+---
+
+## UXP-342 -- Done overlaps Move down on the narrow edit bar
+
+**Status: open.** P3. At 320 CSS pixels in touch emulation, focus a point and
+inspect the right end of the editing controls. Done partly covers Move down
+and Undo is outside the visible area. Seen before and after the keyboard
+routing change. Check both themes, touch and hardware keyboard reachability
+and the space above a real phone keyboard before closing this separately.
