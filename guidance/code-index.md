@@ -3794,8 +3794,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `dataPropKeys`
 - `inferRowShape` — inferRowShape(siblings, states?) → { sharedTags:[...], props:[{key,type}], todo } | null. A tag/prop is
 - `bareNumberRows` — #1797: the spreadsheet user's first list, "Rent 1200 / Food 300 / Bus pass 60". Each line ends in a
-- `bareTotalKey` — The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
-- `totalBareRows` — The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
+- `bareColumnKey` — No aggregate: offer a new total. One direct column: repair it. Ambiguous or stale: never guess.
+- `bareTotalKey`
+- `totalBareRows`
 - `tableViewListFor` — Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
 - `listTableSpec` — table-view-proposal.md slice 1: the columns a list's "+ Table view" shows (Name, then each property
 - `buildRow` — buildRow(shape, values, textValue) → the bullet text a filled form produces, in the authored order the

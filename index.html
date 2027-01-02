@@ -33955,18 +33955,13 @@ function pruneEst(node) {
 
 // Why a roll-up found no KEY below its point, and what to do. Pure.
 function emptyRollupTip(expr, node, key) {
-  // The DEFAULT (direct-children) scope: the props may simply sit deeper. A bare rollup widens by depth
-  // (sum(cost, subtree)), NOT the query-only , document/, folder; one that names a scope gets no such tip.
   const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + key + '\\s*\\)', 'i').test(expr);
   const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${key}, subtree)).` : '';
-  // #1200: the points below COMPUTE their values but store no property, and a rollup adds up stored
-  // properties. Name that, so a numbers person is not left retyping their own totals.
-  return childrenComputePillsNotProp(node, key)
-    ? `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`
-    // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
-    : bareNumberRows(node && node.children)
-    ? `The points below end in plain numbers, not ${key} properties. Click + Total on this point to store each number as ${key}.`
-    : `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+  if (childrenComputePillsNotProp(node, key))
+    return `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`;
+  const bare = bareNumberRows(node && node.children, node);
+  if (bare) return `The points below end in plain numbers, not ${key} properties. Use + ${key} property on this point when shown, or write ${bare[0].label} {prop ${key}: ${bare[0].num}}. The calculation stays as it is.`;
+  return `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
 }
 // A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 // beside its rows is always empty. When those rows hold KEY, say so, then only what works from here:
@@ -48889,34 +48884,50 @@ function inferRowShape(siblings, states) {
 // plain number, a column the engine cannot read until it is a property, so inferRowShape sees nothing.
 // Every non-blank row (2+) must be a label then a number readNumber accepts, with no property or pill
 // yet: a half-converted list belongs to the shape doors. Pure; [{ node, label, num }] or null.
-function bareNumberRows(siblings) {
+function bareNumberRows(siblings, owner = null) {
+  if (owner && !bareTotalKey(owner, '')) return null;
   const rows = (siblings || []).filter(n => n && String(n.text || '').trim());
-  if (rows.length < 2) return null;
+  if (rows.length < 2 || siblings.some(n => n && (dataPropKeys(n).length || n.math?.length))) return null;
   const out = [];
   for (const n of rows) {
     const m = /^(.*\S)\s+(\S+)$/.exec(n.text.trim());
-    if (!m || dataPropKeys(n).length || n.text.includes('[[') || readNumber(m[2]) === null) return null;
+    if (!m || /\[\[|[{}]/.test(n.text) || readNumber(m[2]) === null) return null;
     out.push({ node: n, label: m[1].replace(/\s*:$/, ''), num: m[2] });
   }
   return out;
 }
-// The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
-// (it matches nothing yet, the rows have no properties), else "amount". Pure.
-function bareTotalKey(node) {
-  for (const m of (node && node.math) || []) {
-    const k = /\bsum\(\s*([A-Za-z_]\w*)\s*\)/i.exec(String(m.expr || ''));
-    if (k) return k[1];
-  }
-  return 'amount';
+// No aggregate: offer a new total. One direct column: repair it. Ambiguous or stale: never guess.
+function bareColumnKey(key) {
+  return /^[A-Za-z_]\w*$/.test(key || '') && !SHAPE_SKIP_KEYS.has(key.toLowerCase())
+    && !/^(?:due|start|aliases|repeat)$/i.test(key);
 }
-// The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
-// unless it already sums KEY. Shorthand only, the caller promotes. Pure; false for a bad key or list.
-function totalBareRows(node, key) {
-  const rows = bareNumberRows(node && node.children);
-  if (!rows || !/^[A-Za-z_]\w*$/.test(String(key || ''))) return false;
-  for (const r of rows) r.node.text = r.label + ' {prop ' + key + ': ' + r.num + '}';
-  const sums = (node.math || []).some(m => new RegExp('\\bsum\\(\\s*' + key + '\\s*\\)', 'i').test(String(m.expr || '')));
-  if (!sums) node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
+function bareTotalKey(node, fallback = 'amount') {
+  const math = node?.math || [], text = node?.text || '';
+  const tokens = [...text.matchAll(/\[\[math:([a-z0-9]+)\]\]/gi)];
+  if (tokens.length !== math.length || /\{\s*=/.test(text)) return null;
+  const live = new Set(tokens.map(t => t[1]));
+  let key;
+  for (const m of math) {
+    if (!m || !live.delete(m.key) || typeof m.expr !== 'string') return null;
+    if (!/\b(?:sum|avg|min|max|count)\s*\(/i.test(m.expr)) continue;
+    const match = /^\s*(sum|avg|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(children|1)\s*)?\)\s*$/i.exec(m.expr);
+    if (!match || !bareColumnKey(match[2])) return null;
+    if (match[3] === '1' && /^(min|max)$/i.test(match[1])) return null;
+    if (key && key.toLowerCase() !== match[2].toLowerCase()) return null;
+    key ||= match[2];
+  }
+  return key || fallback;
+}
+
+function totalBareRows(node, key, beforeWrite) {
+  const target = bareTotalKey(node, ''), rows = bareNumberRows(node?.children);
+  if (!rows || !bareColumnKey(key) || target === null || (target && key !== target)) return false;
+  if (beforeWrite) beforeWrite();
+  for (const r of rows) {
+    r.node.text = r.label;
+    r.node.props = [...(r.node.props || []), { key, val: r.num }];
+  }
+  if (!target) node.text = node.text.trimEnd() + ' {= sum(' + key + ')}';
   return true;
 }
 // Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
@@ -49216,7 +49227,8 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   const bare = bareNumberRows(node.children);
   if (!isHeading && !bare && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
   const template = richestStructuredSibling(node.children);            // structured rows (pages) → stamp a scaffold
-  const shape = template ? null : inferRowShape(node.children, knownStates(root));  // flat rows → the values form
+  const doc = root;
+  const shape = template ? null : inferRowShape(node.children, knownStates(doc));  // flat rows → the values form
   // The "two number systems" nudge (#1317). If the rows carry a MATH PILL but no numeric property
   // column (so no + Total door can appear), teach the totalable form: a formula PROPERTY, which both shows
   // its result and rolls up. Fires once; only when every row has a math pill and none has a number column.
@@ -49246,23 +49258,41 @@ function maybeAddRowAffordance(node, row, opts = {}) {
     row.appendChild(b);
   };
   const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
-  // #1797: plain numbers, no column yet. The one door names the column, then converts and totals.
   if (!template && !shape) {
-    mkAff('+ Total', 'Name the numbers in this list and total them', writes(() => openInsertDialog({
-      icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
-      title: 'Total these numbers',
-      submitLabel: 'Total',
-      fields: [{ key: 'key', label: 'Column name (each point keeps its number under this name)', value: bareTotalKey(node), required: true }],
-      validate: v => /^[A-Za-z_]\w*$/.test(String(v.key || '').trim()),
-      onSubmit: v => {
-        const key = String(v.key).trim();
-        pushUndo();                      // the whole conversion is one undo step
-        if (!totalBareRows(node, key)) return;
-        promoteLoadedShorthand(node);    // every {prop}/{= sum} it wrote becomes a live pill
-        buildIndex(root, null); markDirty(); render();
-        flashHint('Totalling ' + key);
-      },
-    })));
+    const target = bareTotalKey(node, '');
+    if (target === null) return;
+    const repair = !!target, column = target || 'amount';
+    const signature = () => JSON.stringify([node.text, node.math, node.children.map(c => [c.id, c.text])]);
+    const initial = signature();
+    mkAff(repair ? `+ ${target} property` : '+ Total',
+      repair ? `Store the number on each point below as ${target}` : 'Name the numbers in this list and total them',
+      writes(() => {
+        const preview = `${bare[0].label} keeps its name and gains ${target}: ${bare[0].num}. This applies to ${bare.length} points. Your calculation stays the same.`;
+        openInsertDialog({
+          icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
+          title: repair ? `Store these numbers as ${target}` : 'Total these numbers',
+          lede: repair ? preview : '',
+          submitLabel: repair ? 'Store' : 'Total',
+          fields: [{ key: 'key', label: repair ? 'Property name (set by the calculation)' : 'Column name (each point keeps its number under this name)', value: column, required: true }],
+          validate: v => repair ? v.key === target : bareColumnKey(v.key),
+          onSubmit: v => {
+            const key = v.key;
+            const ok = row.isConnected && doc === root && signature() === initial && totalBareRows(node, key, pushUndo);
+            if (ok) {
+              if (!repair) promoteLoadedShorthand(node);
+              buildIndex(doc, null); markDirty();
+            }
+            render();
+            flashHint(!ok ? 'Nothing changed. Check the list and calculation, then try again.'
+              : repair ? `Stored ${bare.length} numbers as ${key}` : 'Totalling ' + key);
+          },
+        });
+        if (repair) {
+          const field = document.getElementById('io-fld-key');
+          field.readOnly = true;
+          field.setAttribute('aria-description', preview);
+        }
+      }));
     return;
   }
   const onAdd = template ? () => { if (stampScaffold(node, template)) flashHint('Added to ' + noun); }

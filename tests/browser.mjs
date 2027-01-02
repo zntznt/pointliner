@@ -2327,7 +2327,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   // The empty-rollup tip on the same list names the door, not "check the property name".
   await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); zoomRoot.home(); render(); }, budget('Budget {= sum(cost)}'));
   const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
-  assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
+  assert.match(tip, /\+ cost property/, 'the tip points at the door: ' + tip);
   // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
   await pg.click('.node-row .addrow-affordance');
   await pg.waitForSelector('#io-fld-key');
@@ -2540,7 +2540,7 @@ test('whatever an empty total says to do, doing it gives the total', { skip: ski
   // A subtotal is about the points under it, whatever its neighbors hold.
   const sub = await pg.evaluate(() => { setVerbosity('guided'); const t = mkNode('Trip'), f = mkNode('Food {= sum(cost)}'); f.children = [mkNode('Lunch 12'), mkNode('Dinner 30')]; t.children = [mkNode('Hotel {prop cost: 140}'), f];
     root.children = [t]; promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render(); return [document.querySelector('.math-empty').title, document.querySelector('.math-empty-mark').textContent]; });
-  assert.match(sub[0], /^The points below end in plain numbers.*Click \+ Total on this point/); assert.equal(sub[1], 'nothing matched');
+  assert.match(sub[0], /^The points below end in plain numbers.*Use \+ cost property on this point/); assert.equal(sub[1], 'nothing matched');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

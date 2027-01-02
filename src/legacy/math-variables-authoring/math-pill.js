@@ -1,18 +1,13 @@
 
 // Why a roll-up found no KEY below its point, and what to do. Pure.
 function emptyRollupTip(expr, node, key) {
-  // The DEFAULT (direct-children) scope: the props may simply sit deeper. A bare rollup widens by depth
-  // (sum(cost, subtree)), NOT the query-only , document/, folder; one that names a scope gets no such tip.
   const bareScoped = new RegExp('\\b(?:sum|avg)\\s*\\(\\s*' + key + '\\s*\\)', 'i').test(expr);
   const widen = bareScoped ? ` Add ", subtree" to include every level below (like sum(${key}, subtree)).` : '';
-  // #1200: the points below COMPUTE their values but store no property, and a rollup adds up stored
-  // properties. Name that, so a numbers person is not left retyping their own totals.
-  return childrenComputePillsNotProp(node, key)
-    ? `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`
-    // #1797: plain numbers at the end of the lines are not a property yet; the door converts them.
-    : bareNumberRows(node && node.children)
-    ? `The points below end in plain numbers, not ${key} properties. Click + Total on this point to store each number as ${key}.`
-    : `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
+  if (childrenComputePillsNotProp(node, key))
+    return `The points below compute their values with pills, but a rollup adds up stored ${key} properties, not pill results. Give each one a ${key}, like {prop ${key}: 1200}, or declare a variable`;
+  const bare = bareNumberRows(node && node.children, node);
+  if (bare) return `The points below end in plain numbers, not ${key} properties. Use + ${key} property on this point when shown, or write ${bare[0].label} {prop ${key}: ${bare[0].num}}. The calculation stays as it is.`;
+  return `No ${key} below this point. Give each point below a ${key}, like {prop ${key}: 1200}, or move the pill onto the parent, or check the property name.${widen}`;
 }
 // A total goes at the end of its list on paper, but a roll-up reads the points BELOW it, so one written
 // beside its rows is always empty. When those rows hold KEY, say so, then only what works from here:

@@ -98,34 +98,50 @@ function inferRowShape(siblings, states) {
 // plain number, a column the engine cannot read until it is a property, so inferRowShape sees nothing.
 // Every non-blank row (2+) must be a label then a number readNumber accepts, with no property or pill
 // yet: a half-converted list belongs to the shape doors. Pure; [{ node, label, num }] or null.
-function bareNumberRows(siblings) {
+function bareNumberRows(siblings, owner = null) {
+  if (owner && !bareTotalKey(owner, '')) return null;
   const rows = (siblings || []).filter(n => n && String(n.text || '').trim());
-  if (rows.length < 2) return null;
+  if (rows.length < 2 || siblings.some(n => n && (dataPropKeys(n).length || n.math?.length))) return null;
   const out = [];
   for (const n of rows) {
     const m = /^(.*\S)\s+(\S+)$/.exec(n.text.trim());
-    if (!m || dataPropKeys(n).length || n.text.includes('[[') || readNumber(m[2]) === null) return null;
+    if (!m || /\[\[|[{}]/.test(n.text) || readNumber(m[2]) === null) return null;
     out.push({ node: n, label: m[1].replace(/\s*:$/, ''), num: m[2] });
   }
   return out;
 }
-// The column name that door proposes: the key an existing sum(KEY) on the parent already asks for
-// (it matches nothing yet, the rows have no properties), else "amount". Pure.
-function bareTotalKey(node) {
-  for (const m of (node && node.math) || []) {
-    const k = /\bsum\(\s*([A-Za-z_]\w*)\s*\)/i.exec(String(m.expr || ''));
-    if (k) return k[1];
-  }
-  return 'amount';
+// No aggregate: offer a new total. One direct column: repair it. Ambiguous or stale: never guess.
+function bareColumnKey(key) {
+  return /^[A-Za-z_]\w*$/.test(key || '') && !SHAPE_SKIP_KEYS.has(key.toLowerCase())
+    && !/^(?:due|start|aliases|repeat)$/i.test(key);
 }
-// The door's one write: each row becomes `label {prop KEY: N}`, and the parent gains {= sum(KEY)}
-// unless it already sums KEY. Shorthand only, the caller promotes. Pure; false for a bad key or list.
-function totalBareRows(node, key) {
-  const rows = bareNumberRows(node && node.children);
-  if (!rows || !/^[A-Za-z_]\w*$/.test(String(key || ''))) return false;
-  for (const r of rows) r.node.text = r.label + ' {prop ' + key + ': ' + r.num + '}';
-  const sums = (node.math || []).some(m => new RegExp('\\bsum\\(\\s*' + key + '\\s*\\)', 'i').test(String(m.expr || '')));
-  if (!sums) node.text = node.text.replace(/\s+$/, '') + ' {= sum(' + key + ')}';
+function bareTotalKey(node, fallback = 'amount') {
+  const math = node?.math || [], text = node?.text || '';
+  const tokens = [...text.matchAll(/\[\[math:([a-z0-9]+)\]\]/gi)];
+  if (tokens.length !== math.length || /\{\s*=/.test(text)) return null;
+  const live = new Set(tokens.map(t => t[1]));
+  let key;
+  for (const m of math) {
+    if (!m || !live.delete(m.key) || typeof m.expr !== 'string') return null;
+    if (!/\b(?:sum|avg|min|max|count)\s*\(/i.test(m.expr)) continue;
+    const match = /^\s*(sum|avg|min|max)\s*\(\s*([A-Za-z_]\w*)\s*(?:,\s*(children|1)\s*)?\)\s*$/i.exec(m.expr);
+    if (!match || !bareColumnKey(match[2])) return null;
+    if (match[3] === '1' && /^(min|max)$/i.test(match[1])) return null;
+    if (key && key.toLowerCase() !== match[2].toLowerCase()) return null;
+    key ||= match[2];
+  }
+  return key || fallback;
+}
+
+function totalBareRows(node, key, beforeWrite) {
+  const target = bareTotalKey(node, ''), rows = bareNumberRows(node?.children);
+  if (!rows || !bareColumnKey(key) || target === null || (target && key !== target)) return false;
+  if (beforeWrite) beforeWrite();
+  for (const r of rows) {
+    r.node.text = r.label;
+    r.node.props = [...(r.node.props || []), { key, val: r.num }];
+  }
+  if (!target) node.text = node.text.trimEnd() + ' {= sum(' + key + ')}';
   return true;
 }
 // Which list a point's menu offers to show as a table view: the point's own list (it is the heading),
