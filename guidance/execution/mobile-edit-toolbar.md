@@ -18,7 +18,7 @@
     "ux"
   ],
   "blockers": [],
-  "next": "Replay final standalone build with WebKit and software keyboard, record limitations, complete dependency and mutation checks and obtain independent reviews before release.",
+  "next": "Require independent architecture and visual reviews of the published head, green checks and release preflight. Verify the deployed standalone file after merge.",
   "items": [
     {
       "id": "A",
@@ -59,7 +59,9 @@
         "B",
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Chromium and WebKit 27.2 replays of the same standalone file covered both themes, 320–480px and landscape, transitions at 359 and 358px respectively, three positions at 125% with simulated insets and 120 synthetic keyboard samples per engine. The first iOS simulator run timed out launching Safari. Report retry results on the PR separately; browser checks do not establish native keyboard behavior."
+      ]
     },
     {
       "id": "E",
@@ -71,7 +73,11 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/test.mjs: 2687 passed, including the picker blur and Undo wiring pins. Standalone rebuild, symbol index, undefined names and dependency comparison passed without new cross-domain references.",
+        "tests/browser.mjs: 46 focused checks passed during integration, then 14 toolbar and history cases passed after extracting the focus helper.",
+        "tests/mutants.json: All seven affected mutations killed, covering pinned Undo, partial actions, outside release, Done tap-through and three history paths."
+      ]
     }
   ]
 }
