@@ -47,22 +47,29 @@ let _suppressPruneOnFlush = false;
 // and does a whole-tree render so the new point actually appears, instead of the
 // partial single-node re-render that would leave the sibling stub invisible.
 let _pendingFullRender = false;
-// #1596: the text a point's edit is judged against once the command browser has taken focus from it
-// ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
-// cleared by that point's next commit.
+// The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
 function recordBuilderHandback(node, before, triggerEdit) {
-  let props = JSON.stringify(node.props || []);
-  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
-    undoStack.pop();
-    before = triggerEdit.prev;
-    props = triggerEdit.props?.prev ?? props;
+  const edits = undoStack;
+  let entry = triggerEdit;
+  if (before !== node.text) {
+    let props = JSON.stringify(node.props || []);
+    if (triggerEdit && triggerEdit === edits.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+      edits.pop();
+      before = triggerEdit.prev;
+      props = triggerEdit.props?.prev ?? props;
+    }
+    stampEdit(node);
+    entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+    if (entry) entry.handback = true;
+    if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  stampEdit(node);
-  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
-  if (entry) entry.handback = true;
-  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+  // Undo past the handback retires its cancellation; redo revives the same entry.
+  if (!entry) return null;
+  const token = Symbol();
+  entry.dismissal = token;
+  return () => edits.some(edit => edit.dismissal === token);
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the

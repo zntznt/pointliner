@@ -51,6 +51,7 @@ function checkSlash(content, nodeId, opts) {
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
   const node = nodeById(nodeId);
+  if (_dismissedRun?.active && !_dismissedRun.active()) _dismissedRun = null;
   const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
   if (continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
   _dismissedRun = null;

@@ -1853,7 +1853,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `enterEdit`
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
-- `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
+- `_editStampCarry` — The blur that opens the builder leaves the next commit its comparison text.
 - `recordBuilderHandback`
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the

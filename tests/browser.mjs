@@ -3756,16 +3756,18 @@ test('inline keyboard: redo restores literal text, continuation undoes separatel
   assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 1]);
 });
 
-for (const replacement of ['@', '/', '@table']) {
-  test('inline keyboard: replace selected cancelled word with ' + replacement, { skip: skip() }, async () => {
-    const pg = await inlineEditor('guided');
-    await cancelGuidedWord(pg, 'table');
-    await inlineKey(pg, 'Shift+Home');
-    assert.equal(await pg.evaluate(() => getSelection().toString()), '@table');
-    await pg.keyboard.insertText(replacement);
-    await expectBuilder(pg, replacement[0], 0, 2, replacement.slice(1));
-  });
+async function replaceCancelledWord(replacement) {
+  const pg = await inlineEditor('guided');
+  await cancelGuidedWord(pg, 'table');
+  await inlineKey(pg, 'Shift+Home');
+  assert.equal(await pg.evaluate(() => getSelection().toString()), '@table');
+  await pg.keyboard.insertText(replacement);
+  await expectBuilder(pg, replacement[0], 0, 2, replacement.slice(1));
 }
+
+test('inline keyboard: replace selected cancelled word with @', { skip: skip() }, () => replaceCancelledWord('@'));
+test('inline keyboard: replace selected cancelled word with /', { skip: skip() }, () => replaceCancelledWord('/'));
+test('inline keyboard: replace selected cancelled word with @table', { skip: skip() }, () => replaceCancelledWord('@table'));
 
 test('inline keyboard: same point ID in a new document does not inherit cancellation', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
@@ -3788,6 +3790,16 @@ for (const history of ['snapshot', 'redo']) {
     assert.equal(await pg.evaluate(() => window.builderVisits), 1);
   });
 }
+
+test('inline keyboard: undo to an earlier word does not inherit a later cancellation', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided', '@tabl|');
+  await inlineKey(pg, 'Shift+Home');
+  await cancelGuidedWord(pg);
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineCaret(pg), [0, '@tabl', 5, true]);
+  await inlineKey(pg, 'e');
+  await expectBuilder(pg, '@', 0, 2, 'table');
+});
 
 test('inline keyboard: a copied literal in a new document is not cancelled', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');

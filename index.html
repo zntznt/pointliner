@@ -23747,22 +23747,29 @@ let _suppressPruneOnFlush = false;
 // and does a whole-tree render so the new point actually appears, instead of the
 // partial single-node re-render that would leave the sibling stub invisible.
 let _pendingFullRender = false;
-// #1596: the text a point's edit is judged against once the command browser has taken focus from it
-// ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
-// cleared by that point's next commit.
+// The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
 function recordBuilderHandback(node, before, triggerEdit) {
-  let props = JSON.stringify(node.props || []);
-  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
-    undoStack.pop();
-    before = triggerEdit.prev;
-    props = triggerEdit.props?.prev ?? props;
+  const edits = undoStack;
+  let entry = triggerEdit;
+  if (before !== node.text) {
+    let props = JSON.stringify(node.props || []);
+    if (triggerEdit && triggerEdit === edits.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+      edits.pop();
+      before = triggerEdit.prev;
+      props = triggerEdit.props?.prev ?? props;
+    }
+    stampEdit(node);
+    entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+    if (entry) entry.handback = true;
+    if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  stampEdit(node);
-  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
-  if (entry) entry.handback = true;
-  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+  // Undo past the handback retires its cancellation; redo revives the same entry.
+  if (!entry) return null;
+  const token = Symbol();
+  entry.dismissal = token;
+  return () => edits.some(edit => edit.dismissal === token);
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
@@ -26843,6 +26850,7 @@ function checkSlash(content, nodeId, opts) {
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
   const node = nodeById(nodeId);
+  if (_dismissedRun?.active && !_dismissedRun.active()) _dismissedRun = null;
   const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
   if (continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
   _dismissedRun = null;
@@ -49721,9 +49729,10 @@ function builderReturnTypedText() {
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
   const before = node.text;
+  let active;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
+    active = recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);
@@ -49733,7 +49742,7 @@ function builderReturnTypedText() {
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
   _dismissedRun = typed && st.trigger
-    ? { document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
+    ? { active, document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
     : null;
   chromeReturn = { id: node.id, offset };
 }
