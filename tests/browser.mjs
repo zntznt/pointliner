@@ -1414,6 +1414,58 @@ test('search actions: a real zoom title edit stays separate from a bookmark', { 
   await pg.close();
 });
 
+test('search actions: a full history cannot mistake the bookmark for a reverted title', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await pg.evaluate(() => {
+    const parent = root.children[0];
+    parent.children = [mkNode('Ticket')];
+    buildIndex(root, null); zoomRoot.to(parent.id); render();
+    for (let i = 0; i < UNDO_MAX_ENTRIES; i++) pushUndo();
+  });
+  await typeSearch(pg, 'Ticket');
+  await pg.evaluate(() => searchDeadline());
+  await pg.focus('.zoom-title');
+  await pg.keyboard.press('End');
+  await pg.keyboard.type('x');
+  await pg.keyboard.press('Backspace');
+  await pg.click('#search-save');
+  await pg.focus('#search-box');
+  assert.equal(await pg.evaluate(() => undoStack.at(-1).kind), 'saved-search');
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].text, root.savedSearches]), ['Train', []]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: continued title typing after starring undoes in chronological order', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await pg.evaluate(() => {
+    const parent = root.children[0];
+    parent.children = [mkNode('Ticket')];
+    buildIndex(root, null); zoomRoot.to(parent.id); render();
+  });
+  await typeSearch(pg, 'Ticket');
+  await pg.evaluate(() => searchDeadline());
+  await pg.focus('.zoom-title');
+  await pg.keyboard.press('End');
+  await pg.keyboard.type('1');
+  await pg.click('#search-save');
+  await pg.keyboard.type('2');
+  await pg.focus('#search-box');
+  const state = () => pg.evaluate(() => [root.children[0].text, root.savedSearches]);
+  assert.deepEqual(await state(), ['Train12', ['Ticket']]);
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await state(), ['Train1', ['Ticket']]);
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await state(), ['Train1', []]);
+  await pg.evaluate(() => undo());
+  assert.deepEqual(await state(), ['Train', []]);
+  await pg.evaluate(() => { redo(); redo(); redo(); });
+  assert.deepEqual(await state(), ['Train12', ['Ticket']]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('search actions: keyboard star and focused chip survive history without losing focus', { skip: skip() }, async () => {
   const pg = await searchPage(['Train']);
   await typeSearch(pg, 'Final');

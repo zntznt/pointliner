@@ -48,7 +48,7 @@
         "A"
       ],
       "evidence": [
-        "tests/browser.mjs: Star and chip actions restore order, labels, focus and feedback through undo and redo. Native field undo, prose, title edits, stale chips, OPML and document replacement checked."
+        "tests/browser.mjs: Star and chip actions restore order, labels, focus and feedback through undo and redo. Native field undo, prose, interleaved title edits at normal and full history, stale chips, OPML and document replacement checked."
       ]
     },
     {
@@ -74,7 +74,7 @@
         "D"
       ],
       "evidence": [
-        "tests/mutants.json: All six new mutants killed on the assembled page. 2885 unit and architecture checks and 25 targeted browser cases passed. Build and dependency comparison clean; flagged arguments are point ID and query strings, not model writes."
+        "tests/mutants.json: All six new mutants killed on the assembled page. 2885 unit and architecture checks and 27 targeted browser cases passed. Build and dependency comparison clean; flagged arguments are point ID and query strings, not model writes."
       ]
     }
   ]
