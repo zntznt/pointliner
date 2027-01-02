@@ -17,6 +17,9 @@
     "drifted would apply nothing and the mutant would 'survive' for a reason unrelated to the guard."
   ],
   "mutants": [
+    {"id":"mobile-edit-hidden-undo","suite":"browser","why":"Undo must be visible without a swipe.","file":"index.html","find":"#eb-undo{flex:none}","replace":"#eb-undo{display:none}","kills":"#2092 phone edit bar keeps whole pairs"},
+    {"id":"mobile-edit-partial-tools","suite":"browser","why":"Partial actions must fail even with a hittable center.","file":"index.html","find":".eb-pair{width:calc(50% - 3.5px)}","replace":".eb-pair{width:60%}","kills":"#2092 phone edit bar keeps whole pairs"},
+    {"id":"mobile-edit-release-outside","suite":"browser","why":"A captured release outside the button must not activate it.","file":"index.html","find":"if (e.pointerType && !el.contains(document.elementFromPoint(e.clientX, e.clientY))) return;","replace":"/* accept outside releases */","kills":"phone edit: lifting just outside"},
     {"id": "builder-table-short-key", "suite": "browser", "why": "Click and Enter must agree on the prefixed Table form.", "file": "index.html", "find": "  const cfg = builderFormConfig(cmd);\n  if (!cfg) return false;", "replace": "  const cfg = BUILDER_FORMS[cmd.id];\n  if (!cfg) return false;", "kills": "builder routing: clicking Table opens its form"},
     {"id": "builder-callable-form", "suite": "browser", "why": "A callable can share a built-in command name.", "file": "index.html", "find": "if (!cmd || cmd.type === 'callable') return null;", "replace": "if (!cmd) return null;", "kills": "builder routing: a callable named link inserts"},
     {"id": "press-task-secondary", "suite": "browser", "why": "Context menu presses can change a task.", "file": "index.html", "find": "  if (e.button !== 0) return;\n  // A click while editing", "replace": "  // A click while editing", "kills": "edit boundary: a secondary press cannot tick"},

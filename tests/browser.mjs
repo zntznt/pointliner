@@ -12319,6 +12319,20 @@ test('#2092 only the six paired actions scroll; focus reveals the far pair and r
     await pg.locator('#' + id).focus();
     await editBarGeometry(pg, 'focus ' + id, middle, id);
   }
+  // Simulate 20px insets on each side and larger type. All three stops must be usable.
+  await pg.evaluate(() => {
+    const bar = document.getElementById('edit-bar');
+    document.documentElement.style.fontSize = '125%';
+    for (const prop of ['--fs-lg', '--fs-xl']) {
+      bar.style.setProperty(prop, parseFloat(getComputedStyle(bar).getPropertyValue(prop)) * 1.25 + 'px');
+    }
+    bar.style.setProperty('padding-inline', '28px', 'important');
+  });
+  for (const [a, b] of [['eb-insert', 'eb-todo'], ['eb-outdent', 'eb-indent'], ['eb-up', 'eb-down']]) {
+    await pg.locator('#' + a).evaluate(el => el.scrollIntoView({ block: 'nearest', inline: 'start' }));
+    const { visible } = await editBarGeometry(pg, 'insets ' + a, middle, 'eb-done');
+    assert.deepEqual(visible, [a, b, 'eb-undo', 'eb-done']);
+  }
   assert.deepEqual(pageErrors, []);
 });
 
@@ -18387,5 +18401,21 @@ test('phone edit: toolbar focus survives blur delay and Enter returns to the pen
   assert.equal(await pg.evaluate(() => document.activeElement.id), 'eb-todo');
   await pg.keyboard.press('Enter'); await settle(pg);
   assert.deepEqual(await phoneEditState(pg), ['- [ ] MiXddle', 9, 0]);
+  assert.deepEqual(pageErrors, []);
+});
+test('phone edit: Space moves once and keyboard Undo returns', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.focus('#eb-down'); await settle(pg); await pg.keyboard.press('Space'); await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 1]);
+  await pg.focus('#eb-undo'); await settle(pg); await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  assert.deepEqual(pageErrors, []);
+});
+test('phone edit: leaving bar finishes blur', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.keyboard.insertText('X');
+  await pg.focus('#eb-insert'); await settle(pg);
+  await pg.evaluate(() => document.activeElement.blur()); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [pointEdit.id, editBar.classList.contains('on'), root.children[1].text, undoStack.length]), [null,false,'MiXddle',1]);
   assert.deepEqual(pageErrors, []);
 });

@@ -30862,7 +30862,10 @@ test('#437 — the touch edit-bar carries a wired to-do button', () => {
 test('ζ — the touch edit-bar carries a caret-safe undo button', () => {
   const src = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '..', 'index.html'), 'utf8');
   const start = src.indexOf('id="edit-bar"');
-  const bar = src.slice(start, src.indexOf('</div>', start));
+  const bar = src.slice(start, src.indexOf('\n</div>', start));
+  const stripEnd = bar.indexOf('</div>');
+  assert.ok(stripEnd > bar.indexOf('id="eb-tools"') && bar.indexOf('id="eb-undo"') > stripEnd,
+    'Undo stays outside the scroll strip');
   assert.ok(/id="eb-undo"[^>]*aria-label="Undo"[^>]*><i class="fa-solid fa-rotate-left"/.test(bar), 'the edit-bar undo button carries the undo glyph + accessible name');
   // wired through ebBtn (mousedown+preventDefault) so a mid-edit tap does not blur-then-exit before undo() runs
   assert.ok(src.includes("ebBtn('eb-undo', () => undo())"), 'eb-undo must be wired through ebBtn to undo() (caret-safe)');
