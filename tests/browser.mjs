@@ -2327,7 +2327,7 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
   // The empty-rollup tip on the same list names the door, not "check the property name".
   await pg.evaluate(x => { adoptDoc(fromOpml(x)); promoteLoadedShorthand(root); zoomRoot.home(); render(); }, budget('Budget {= sum(cost)}'));
   const tip = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
-  assert.match(tip, /\+ Total/, 'the tip points at the door: ' + tip);
+  assert.match(tip, /\+ cost property/, 'the tip points at the door: ' + tip);
   // Submitting over an existing empty sum(cost) adopts it, so the column fills the pill already there.
   await pg.click('.node-row .addrow-affordance');
   await pg.waitForSelector('#io-fld-key');
@@ -2341,6 +2341,165 @@ test('#1797 a list of label-number lines earns a + Total that names the column a
     doc(`<outline text="Budget {= sum(cost)}"><outline text="Rent"/><outline text="Food"/></outline>`));
   const tip2 = await pg.evaluate(() => document.querySelector('.math-empty')?.getAttribute('title') || '');
   assert.match(tip2, /\{prop cost: /, 'the generic tip shows how to give a point a cost: ' + tip2);
+  assert.deepEqual(pageErrors, []);
+});
+
+// #2085: promote real tokens after indexing; a detached math record would never exercise the pill.
+async function seedCalculation(pg, expressions, list = false) {
+  await pg.evaluate(({ expressions, list }) => {
+    commitActiveEdit(); document.activeElement.blur(); setVerbosity('guided');
+    const head = mkNode('Expenses ' + expressions.map(e => '{= ' + e + '}').join(' '));
+    if (list) head.children = [mkNode('Train 80'), mkNode('Guesthouse 140')];
+    root.children = list ? [head] : [head, mkNode('Train'), mkNode('Guesthouse')];
+    buildIndex(root, null); promoteLoadedShorthand(root);
+    if (list) head.math[0].fmt = { decimals: 2 };
+    undoStack.length = redoStack.length = 0; markDirty(); render();
+  }, { expressions, list });
+  await settle(pg);
+  assert.equal(await pg.locator('.node-row .math-roll').count(), expressions.length);
+}
+
+async function checkRepair(op, expected) {
+  const pg = await fresh(), expr = op + '(cost)';
+  await seedCalculation(pg, [expr], true);
+  const door = pg.locator('.node-row .addrow-affordance'), field = pg.locator('#io-fld-key');
+  const state = () => pg.evaluate(() => {
+    const n = root.children[0];
+    return { text: n.text, math: n.math.map(m => [m.key, m.expr, m.fmt]), ids: n.children.map(c => c.id),
+      lines: n.children.map(c => c.text), props: n.children.map(c => (c.props || []).map(p => [p.key, p.val])),
+      steps: undoStack.length, redo: redoStack.length };
+  });
+  const before = await state();
+  assert.deepEqual(before.lines, ['Train 80', 'Guesthouse 140']);
+  assert.deepEqual(before.math.map(m => m[1]), [expr]);
+  await door.click(); await field.press('Escape'); await settle(pg);
+  assert.equal(await field.isVisible(), false);
+  assert.deepEqual(await state(), before);
+  await door.press('Enter');
+  assert.equal(await field.inputValue(), 'cost');
+  assert.match(await door.innerText(), /cost/i);
+  assert.doesNotMatch(await door.innerText(), /total/i);
+  await field.press('Enter'); await settle(pg);
+  const done = await state();
+  assert.deepEqual({ ...done, lines: done.lines.map(s => s.trim()) },
+    { ...before, lines: ['Train', 'Guesthouse'], props: [[['cost', '80']], [['cost', '140']]], steps: 1 });
+  const result = () => pg.locator('.node-row .math-result').allTextContents();
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  await pg.evaluate(() => undo()); await settle(pg);
+  assert.deepEqual(await state(), { ...before, redo: 1 });
+  await pg.evaluate(() => redo()); await settle(pg);
+  assert.deepEqual(await state(), done);
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  await pg.evaluate(() => { adoptDoc(fromOpml(toOpml(root))); zoomRoot.home(); render(); });
+  await settle(pg);
+  assert.deepEqual((await state()).math, before.math);
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  if (op === 'avg') {
+    await pg.evaluate(() => { setProp(root.children[0].children[1], 'cost', '160'); markDirty(); render(); });
+    await settle(pg);
+    assert.deepEqual(await result(), ['120.00']);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+}
+test('#2085 repair fills cost for avg without adding a total', { skip: skip() }, () => checkRepair('avg', 110));
+test('#2085 repair fills cost for min without adding a total', { skip: skip() }, () => checkRepair('min', 80));
+test('#2085 repair fills cost for max without adding a total', { skip: skip() }, () => checkRepair('max', 140));
+test('#2085 repair fills cost for sum without adding a total', { skip: skip() }, () => checkRepair('sum', 220));
+
+test('#2085 one repair serves two calculations asking for cost', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await seedCalculation(pg, ['avg(cost)', 'max(cost)'], true);
+  await pg.click('.node-row .addrow-affordance');
+  await pg.press('#io-fld-key', 'Enter'); await settle(pg);
+  assert.deepEqual(await pg.locator('.node-row .math-result').allTextContents(), ['110.00', '140']);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+async function checkDocumentInputs(scope, unreadable) {
+  const expressions = ['sum', 'avg', 'min', 'max'].map(op => `${op}(cost, ${scope})`);
+  const read = async (pg, values) => {
+    await pg.evaluate(values => {
+      values.forEach((v, i) => setProp(root.children[i + 1], 'cost', v));
+      markDirty(); render();
+    }, values);
+    await settle(pg);
+    return pg.locator('.node-row .math-roll').evaluateAll(els => els.map(e => ({
+      empty: e.matches('.math-empty'), error: e.matches('.math-err'), result: e.querySelector('.math-result').textContent,
+      title: e.title, aria: e.getAttribute('aria-label'),
+    })));
+  };
+  const pg = await fresh();
+  if (unreadable) {
+    await seedCalculation(pg, expressions);
+    for (const valid of ['', '80']) {
+      const pills = await read(pg, ['unknown', valid]);
+      assert.equal(pills.length, 4);
+      for (const p of pills) {
+        assert.match(p.title, /not a number|non.?numeric|unreadable|could not|can.t read|not numeric|not counted|not a plain number/i);
+        assert.doesNotMatch(p.aria, /nothing matched|divide by zero/i);
+        if (valid) assert.deepEqual([p.empty, p.error, p.result], [false, false, valid]);
+      }
+    }
+  } else {
+    await seedCalculation(pg, [...expressions, '1/0']);
+    for (const value of ['', '0', '80', '']) {
+      const pills = await read(pg, [value]);
+      assert.equal(pills.length, 5);
+      const division = pills.pop();
+      assert.equal(division.error, true);
+      assert.match(division.result, /divide by zero/i);
+      for (const p of pills) {
+        assert.equal(p.error, false, p.aria);
+        assert.equal(p.empty, !value, p.aria);
+        if (value) assert.equal(p.result, value);
+        else for (const feedback of [p.title, p.aria]) {
+          assert.match(feedback, /cost/i);
+          assert.match(feedback, /document/i);
+          assert.match(feedback, /add|give|enter|set|\{prop|assign|create/i);
+        }
+      }
+    }
+  }
+  assert.deepEqual(pageErrors, []);
+}
+test('#2085 doc distinguishes absence, measured zero, 80 and division by zero', { skip: skip() }, () => checkDocumentInputs('doc', false));
+test('#2085 doc reports unreadable cost even alongside a valid value', { skip: skip() }, () => checkDocumentInputs('doc', true));
+test('#2085 document distinguishes absence, measured zero, 80 and division by zero', { skip: skip() }, () => checkDocumentInputs('document', false));
+test('#2085 document reports unreadable cost even alongside a valid value', { skip: skip() }, () => checkDocumentInputs('document', true));
+
+test('#2085 a changed row invalidates the preview before history or writes', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await seedCalculation(pg, ['avg(cost)'], true);
+  await pg.click('.node-row .addrow-affordance');
+  const field = pg.locator('#io-fld-key');
+  assert.equal(await field.evaluate(el => el.readOnly), true);
+  assert.match(await pg.innerText('#io-card .io-lede'), /Train.*cost: 80/);
+  await pg.evaluate(() => { root.children[0].children[1].text = 'Guesthouse 160'; markDirty(); });
+  const state = () => pg.evaluate(() => [toOpml(root), documentEdits.generation, undoStack.length, redoStack.length]);
+  const before = await state();
+  await field.press('Enter'); await settle(pg);
+  assert.deepEqual(await state(), before);
+  assert.match(await pg.textContent('#flash-hint'), /nothing changed/i);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2085 competing columns never guess, and document pills explain their scope on edit', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await seedCalculation(pg, ['avg(cost)', 'min(hours)'], true);
+  assert.equal(await pg.locator('.node-row .addrow-affordance').count(), 0);
+  for (const tip of await pg.locator('.node-row .math-empty').evaluateAll(els => els.map(e => e.title))) {
+    assert.doesNotMatch(tip, /\+ Total|\+ \w+ property/);
+    assert.match(tip, /\{prop (cost|hours):/);
+  }
+  await seedCalculation(pg, ['max(cost, doc)']);
+  const pill = pg.locator('.node-row .math-empty');
+  const reason = await pill.getAttribute('data-recipe');
+  assert.ok((await pill.getAttribute('title')).startsWith(reason));
+  assert.match(reason, /document.*\{prop cost:/);
+  await pill.locator('.math-result').click();
+  assert.equal(await pg.textContent('#io-card .io-lede'), reason);
   assert.deepEqual(pageErrors, []);
 });
 
@@ -2415,7 +2574,7 @@ test('whatever an empty total says to do, doing it gives the total', { skip: ski
   // A subtotal is about the points under it, whatever its neighbors hold.
   const sub = await pg.evaluate(() => { setVerbosity('guided'); const t = mkNode('Trip'), f = mkNode('Food {= sum(cost)}'); f.children = [mkNode('Lunch 12'), mkNode('Dinner 30')]; t.children = [mkNode('Hotel {prop cost: 140}'), f];
     root.children = [t]; promoteLoadedShorthand(root); buildIndex(root, null); markDirty(); render(); return [document.querySelector('.math-empty').title, document.querySelector('.math-empty-mark').textContent]; });
-  assert.match(sub[0], /^The points below end in plain numbers.*Click \+ Total on this point/); assert.equal(sub[1], 'nothing matched');
+  assert.match(sub[0], /^The points below end in plain numbers.*Use \+ cost property on this point/); assert.equal(sub[1], 'nothing matched');
   assert.deepEqual(pageErrors, []);
   await pg.close();
 });

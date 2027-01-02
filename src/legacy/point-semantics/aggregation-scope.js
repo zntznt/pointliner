@@ -77,10 +77,11 @@ function rowPropVars(node) {
   }
   return vars;
 }
-function childPropNumber(child, prop) {
+function childPropNumber(child, prop, evidence = null) {
   const p = (child?.props || []).find(x => (x.key || '').trim().toLowerCase() === String(prop).trim().toLowerCase());
   if (!p) return null;
   const raw0 = String(p.val).trim();
+  if (evidence && raw0) evidence.present++;
   const n = propScalar(raw0);
   if (n !== null || !raw0) return n;
   return propExprValue(raw0, rowPropVars(child));   // #1317/#1656: else a formula value ("60 * 3.50", "gal * ppg") computes

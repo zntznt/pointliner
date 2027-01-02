@@ -17,9 +17,15 @@ function checkQuery(expr) {
   return null;
 }
 
-function expandAggExpr(expr, node, vars = null) {
+function expandAggExpr(expr, node, vars = null, diagnosis = null) {
   if (!expr) return expr;
   let e = foldAggCase(expr);
+  const whole = diagnosis && e.trim();
+  const documentArm = (term, fn, prop) => {
+    const evidence = term === whole && fn !== 'count' ? diagnosis : null;
+    if (evidence) { evidence.prop = prop; evidence.present = 0; }
+    return '(' + aggregateChildren(root, fn, prop, Infinity, evidence) + ')';
+  };
   // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
   // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
   const varsMap = () => (vars ??= collectVars());
@@ -103,7 +109,7 @@ function expandAggExpr(expr, node, vars = null) {
         // widener word the query rollups above already take (count("q", document), sum("q", cost, document)).
         // P1: one scope word, one meaning across both rollup families.
         const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        if (sc === 'document' || sc === 'doc') return documentArm(m, fn, prop);
         const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
         if (depth === null) return m;   // bad scope → literal → #ERR downstream
         return '(' + aggregateChildren(node, fn, prop, depth) + ')';
@@ -120,7 +126,7 @@ function expandAggExpr(expr, node, vars = null) {
         if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column extremal
         // #1320: `document`/`doc` widens to the whole document, same as the sum/avg/count arm above (P1).
         const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        if (sc === 'document' || sc === 'doc') return documentArm(m, fn, prop);
         const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
         if (depth === null) return m;
         return '(' + aggregateChildren(node, fn, prop, depth) + ')';

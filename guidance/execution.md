@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Calculation repair · PR #2086](execution/calculation-repair.md), #2085.
+
 - [Standalone rename · PR #2084](execution/standalone-rename.md), #2083.
 
 - [Safe point removal · PR #2082](execution/safe-point-removal.md), #2081.

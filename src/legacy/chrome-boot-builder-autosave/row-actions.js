@@ -83,7 +83,8 @@ function maybeAddRowAffordance(node, row, opts = {}) {
   const bare = bareNumberRows(node.children);
   if (!isHeading && !bare && !node.children.some(c => (c.props || []).length || (c.math || []).length)) return;
   const template = richestStructuredSibling(node.children);            // structured rows (pages) → stamp a scaffold
-  const shape = template ? null : inferRowShape(node.children, knownStates(root));  // flat rows → the values form
+  const doc = root;
+  const shape = template ? null : inferRowShape(node.children, knownStates(doc));  // flat rows → the values form
   // The "two number systems" nudge (#1317). If the rows carry a MATH PILL but no numeric property
   // column (so no + Total door can appear), teach the totalable form: a formula PROPERTY, which both shows
   // its result and rolls up. Fires once; only when every row has a math pill and none has a number column.
@@ -113,23 +114,41 @@ function maybeAddRowAffordance(node, row, opts = {}) {
     row.appendChild(b);
   };
   const writes = fn => opts.noWrite ? () => flashHint('The top of a document has no line to show this on. Indent these points under a heading first.') : fn;
-  // #1797: plain numbers, no column yet. The one door names the column, then converts and totals.
   if (!template && !shape) {
-    mkAff('+ Total', 'Name the numbers in this list and total them', writes(() => openInsertDialog({
-      icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
-      title: 'Total these numbers',
-      submitLabel: 'Total',
-      fields: [{ key: 'key', label: 'Column name (each point keeps its number under this name)', value: bareTotalKey(node), required: true }],
-      validate: v => /^[A-Za-z_]\w*$/.test(String(v.key || '').trim()),
-      onSubmit: v => {
-        const key = String(v.key).trim();
-        pushUndo();                      // the whole conversion is one undo step
-        if (!totalBareRows(node, key)) return;
-        promoteLoadedShorthand(node);    // every {prop}/{= sum} it wrote becomes a live pill
-        buildIndex(root, null); markDirty(); render();
-        flashHint('Totalling ' + key);
-      },
-    })));
+    const target = bareTotalKey(node, '');
+    if (target === null) return;
+    const repair = !!target, column = target || 'amount';
+    const signature = () => JSON.stringify([node.text, node.math, node.children.map(c => [c.id, c.text])]);
+    const initial = signature();
+    mkAff(repair ? `+ ${target} property` : '+ Total',
+      repair ? `Store the number on each point below as ${target}` : 'Name the numbers in this list and total them',
+      writes(() => {
+        const preview = `${bare[0].label} keeps its name and gains ${target}: ${bare[0].num}. This applies to ${bare.length} points. Your calculation stays the same.`;
+        openInsertDialog({
+          icon: { fa: 'fa-solid fa-calculator', fb: '∑' },
+          title: repair ? `Store these numbers as ${target}` : 'Total these numbers',
+          lede: repair ? preview : '',
+          submitLabel: repair ? 'Store' : 'Total',
+          fields: [{ key: 'key', label: repair ? 'Property name (set by the calculation)' : 'Column name (each point keeps its number under this name)', value: column, required: true }],
+          validate: v => repair ? v.key === target : bareColumnKey(v.key),
+          onSubmit: v => {
+            const key = v.key;
+            const ok = row.isConnected && doc === root && signature() === initial && totalBareRows(node, key, pushUndo);
+            if (ok) {
+              if (!repair) promoteLoadedShorthand(node);
+              buildIndex(doc, null); markDirty();
+            }
+            render();
+            flashHint(!ok ? 'Nothing changed. Check the list and calculation, then try again.'
+              : repair ? `Stored ${bare.length} numbers as ${key}` : 'Totalling ' + key);
+          },
+        });
+        if (repair) {
+          const field = document.getElementById('io-fld-key');
+          field.readOnly = true;
+          field.setAttribute('aria-description', preview);
+        }
+      }));
     return;
   }
   const onAdd = template ? () => { if (stampScaffold(node, template)) flashHint('Added to ' + noun); }

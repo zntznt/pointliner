@@ -2281,7 +2281,7 @@ test('#1658 doorWritesShow: the document root is never written by a door', () =>
   assert.match(fnBody(_src, 'renderViewDoors'), /maybeAddRowAffordance\(host, bar, \{ noWrite: !doorWritesShow\(host\) \}\)/);
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const writes = fn => opts\.noWrite \? \(\) => flashHint\('The top of a document/, 'a refusal says why (P4)');
-  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
+  assert.equal((aff.match(/',\s+writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
   assert.ok(!/mkAff\('\+ Add'[^\n]*writes\(/.test(aff), '+ Add still adds at the top level');
 });
 
@@ -2337,26 +2337,59 @@ test('#1797 bareNumberRows / totalBareRows: a list of label-number lines becomes
     'a half-converted list belongs to the shape doors');
   assert.equal(c.bareNumberRows([row('1200'), row('300')]), null, 'a number with no label is not a labelled line');
   assert.equal(c.bareTotalKey(b), 'amount', 'the default column name');
-  assert.equal(c.bareTotalKey({ math: [{ expr: 'sum(cost)' }] }), 'cost', 'an existing empty sum names the column');
+  assert.equal(c.bareTotalKey({ text: '[[math:k]]', math: [{ key: 'k', expr: 'sum(cost)' }] }), 'cost', 'an existing empty sum names the column');
 
   assert.equal(c.totalBareRows(b, 'two words'), false, 'a key that cannot be a property is refused');
   assert.equal(b.children[0].text, 'Rent 1200', 'and nothing was written');
   assert.equal(c.totalBareRows(b, 'cost'), true);
-  assert.equal(JSON.stringify(b.children.map(r => r.text)), JSON.stringify(['Rent {prop cost: 1200}', 'Food {prop cost: 300}', 'Bus pass {prop cost: $60}', '']));
+  assert.deepEqual(b.children.map(r => r.text), ['Rent', 'Food', 'Bus pass', '']);
+  assert.deepEqual(b.children.slice(0, 3).map(r => [r.props[0].key, r.props[0].val]), [['cost', '1200'], ['cost', '300'], ['cost', '$60']]);
   assert.equal(b.text, 'Budget {= sum(cost)}');
-  const s = budget(); s.math = [{ key: 'k', expr: 'sum( cost )' }];
+  const s = budget(); s.text += ' [[math:k]]'; s.math = [{ key: 'k', expr: 'sum( cost )' }];
   c.totalBareRows(s, 'cost');
-  assert.equal(s.text, 'Budget', 'a parent that already sums the column gains no second pill');
+  assert.equal(s.text, 'Budget [[math:k]]', 'a parent that already sums the column gains no second pill');
 
   // CALL SITES: the door gates on the core and writes through it in one undo step, and the empty
   // rollup tip names the door for this list and the property form everywhere else.
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const bare = bareNumberRows\(node\.children\);\n\s*if \(!isHeading && !bare && /);
-  assert.match(aff, /pushUndo\(\);[^\n]*\n\s*if \(!totalBareRows\(node, key\)\) return;\n\s*promoteLoadedShorthand\(node\);/);
-  assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Click \+ Total/);
+  assert.match(aff, /totalBareRows\(node, key, pushUndo\)/);
+  assert.match(c.emptyRollupTip('sum(cost)', { text: '[[math:k]]', math: [{ key: 'k', expr: 'sum(cost)' }], children: [row('Rent 1200'), row('Food 300')] }, 'cost'), /end in plain numbers, not cost properties\. Use \+ cost property/);
   assert.match(c.emptyRollupTip('sum(cost)', { children: [row('Rent'), row('Food')] }, 'cost'), /Give each point below a cost, like \{prop cost: 1200\}.*Add ", subtree"/);
   assert.doesNotMatch(c.emptyRollupTip('sum(cost, subtree)', { children: [row('Rent')] }, 'cost'), /, subtree"/, 'a scope already named gets no hint to widen');
   assert.match(fnBody(_src, 'renderMathPill'), /const tip = \(beside \|\| emptyRollupTip\(m\.expr, cookieNode, emptyProp\)\) \+ folderTip;/);
+});
+
+test('#2085 bare conversion requires a single safe live input before writing', () => {
+  const make = (...exprs) => ({
+    text: exprs.map((_, i) => '[[math:k' + i + ']]').join(' '),
+    math: exprs.map((expr, i) => ({ key: 'k' + i, expr })),
+    children: [{ text: 'A 0' }, { text: 'B 15' }],
+  });
+  let writes = 0;
+  const refuse = (node, key = 'cost') => {
+    const before = JSON.stringify(node);
+    assert.equal(c.totalBareRows(node, key, () => writes++), false);
+    assert.equal(JSON.stringify(node), before);
+  };
+  for (const expr of ['min(cost, 1)', 'sum(cost, subtree)', 'avg(cost, document)', 'sum("#trip", cost)',
+    'sum(cost) / 2', 'sum(cost', 'max(cost, 2)', 'sum(cost, self)', 'avg(cost, 2)']) refuse(make(expr));
+  for (const key of ['due', 'START', 'check', 'aliases', 'repeat', 'created', 'edited']) {
+    refuse(make('sum(' + key + ')'), key);
+    refuse(make(), key);
+  }
+  refuse(make('avg(cost)', 'min(fee)'));
+  refuse(make('avg(cost)'), 'amount');
+  const detached = make('avg(cost)'); detached.text = 'A'; refuse(detached);
+  const existing = make('avg(cost)'); existing.children[1].props = [{ key: 'cost', val: '5' }]; refuse(existing);
+  assert.equal(writes, 0);
+  const shared = make('AVG( Cost, children )', 'max(cost)');
+  assert.equal(c.bareTotalKey(shared), 'Cost');
+  const original = JSON.stringify(shared);
+  assert.equal(c.totalBareRows(shared, 'Cost', () => { assert.equal(JSON.stringify(shared), original); writes++; }), true);
+  assert.equal(shared.children[0].props[0].val, '0');
+  refuse(shared, 'Cost');
+  assert.equal(writes, 1);
 });
 
 test('#1240 phase 4 wiring: the view bar is rendered, refreshed, and reuses the row builders', () => {
@@ -17428,7 +17461,7 @@ test('word count: cores + front door wired (src pins)', () => {
 });
 
 test('subtree aggregation: render + export + front-door wiring (src pins)', () => {
-  assert.ok(_src.includes('expandAggExpr(evalSrc, cookieNode, vmap)') && _src.includes('const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;'), 'renderMathPill live-aggregation wiring missing (PR D: the positional vmap feeds base.col column totals; a gen pill evaluates its frozen roll)');
+  assert.ok(_src.includes('expandAggExpr(evalSrc, cookieNode, vmap, docInputs)') && _src.includes('const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;'), 'renderMathPill live-aggregation wiring missing (PR D: the positional vmap feeds base.col column totals; a gen pill evaluates its frozen roll)');
   assert.ok(_src.includes('expandAggExpr(m.gen ? (m.rolled || m.expr) : m.expr, node, scope)'), 'flattenArtifacts export aggregation wiring missing (#1657: the pill scope, and a gen pill its frozen roll)');
   assert.ok(_src.includes("id:'rollups'") && _src.includes("syn:'{= sum(cost)}'"), 'GUIDE rollups entry or sum example missing');
   assert.ok(_src.includes('sum|avg|count|min|max'), 'expandAggExpr min/max regex extension missing');
@@ -18515,6 +18548,37 @@ const mkCheckNode = (checkExpr, ownProps = {}, childCosts = []) => {
   }
   return p;
 };
+
+test('#2085 document evidence shares the reduction without changing check semantics', () => {
+  const doc = c.mkRoot(), row = c.mkNode('Expense'), leaf = c.mkNode('Report');
+  doc.children = [row, leaf]; c._context.__live = doc;
+  vm.runInContext('root = __live; resetDocCaches();', c._context);
+  try {
+    for (const expr of ['sum(cost, doc)', ' AVG(cost, DOCUMENT) ', 'min(cost, document)', 'max(cost, doc)']) {
+      for (const [val, present, numeric] of [[' ', 0, 0], ['pending', 1, 0], ['0', 1, 1], ['2 * 40', 1, 1]]) {
+        row.props = [{ key: 'Cost', val }];
+        const evidence = {};
+        assert.equal(c.expandAggExpr(expr, leaf, null, evidence), c.expandAggExpr(expr, leaf));
+        assert.deepEqual(evidence, { prop: 'cost', present, numeric }, expr + ': ' + val);
+      }
+    }
+    row.props = [];
+    for (const expr of ['min(cost, 2)', 'avg(cost, other)', 'count(cost, doc)', '1/0 + sum(cost, doc)',
+      'sum(cost)', 'max(cost, subtree)', 'sum("#trip", cost, document)']) {
+      const evidence = {};
+      c.expandAggExpr(expr, leaf, null, evidence);
+      assert.deepEqual(evidence, {}, expr);
+    }
+    assert.equal(c.firstEmptyRollup('sum(cost, doc) <= 100', leaf), null);
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost, doc) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('max(cost, document) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= 100'), {}), 'error');
+    assert.equal(c.firstEmptyRollup('sum(cost) <= 100', leaf), 'cost');
+  } finally {
+    vm.runInContext('root = mkRoot(); resetDocCaches();', c._context);
+  }
+});
+
 
 test('evalCheck: child-aggregation budget assertion passes / fails', () => {
   assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= budget', { budget: 100 }, [30, 50]), {}), 'pass'); // 80 ≤ 100
@@ -31263,7 +31327,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1132581;
+  const MAX_COMMENT_BYTES = 1131709;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
