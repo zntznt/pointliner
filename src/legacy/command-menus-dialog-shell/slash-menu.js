@@ -24,7 +24,6 @@ function insertSigilNeedsSpace(text, off) {
 
 // A fresh edit covering the sigil starts a new run,
 // even when the replacement text is identical. Redo alone inserts nothing.
-let _dismissedRun = null;
 function continuesDismissedRun(run, session, id, offset, trigger, force, replaced) {
   return !!run && !force && !replaced && run.document === session &&
     run.id === id && run.offset === offset && run.trigger === trigger;
@@ -43,7 +42,7 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
+  if (!m) { content.dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
@@ -51,10 +50,9 @@ function checkSlash(content, nodeId, opts) {
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
   const node = nodeById(nodeId);
-  if (_dismissedRun?.active && !_dismissedRun.active()) _dismissedRun = null;
   const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
-  if (continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
-  _dismissedRun = null;
+  if (continuesDismissedRun(content.dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
+  content.dismissedRun = null;
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)

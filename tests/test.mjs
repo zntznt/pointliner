@@ -4999,7 +4999,7 @@ test('inline keyboard: only continuation of the cancelled trigger stays literal'
 
 test('inline keyboard: grid and trigger handback use the active interaction', () => {
   assert.ok(fnBody(_src, 'hideSlashMenu').includes('if (state?.grid) return state.close();'));
-  assert.ok(fnBody(_src, 'checkSlash').includes('continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)'));
+  assert.ok(fnBody(_src, 'checkSlash').includes('continuesDismissedRun(content.dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)'));
 });
 
 test('undo/redo closes the inline pickers before render (no apply against a detached element)', () => {
@@ -31347,7 +31347,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1131133;
+  const MAX_COMMENT_BYTES = 1131112;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +

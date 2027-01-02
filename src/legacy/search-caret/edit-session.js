@@ -1,6 +1,7 @@
 
 function enterEdit(content, node) {
   content.caretDocument = caretDocument;
+  content.dismissedRun = currentHandback();
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
@@ -50,6 +51,8 @@ let _pendingFullRender = false;
 // The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
+// Restore only the handback at the current history position.
+let currentHandback = () => null;
 function recordBuilderHandback(node, before, triggerEdit) {
   const edits = undoStack;
   let entry = triggerEdit;
@@ -65,11 +68,8 @@ function recordBuilderHandback(node, before, triggerEdit) {
     if (entry) entry.handback = true;
     if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  // Undo past the handback retires its cancellation; redo revives the same entry.
-  if (!entry) return null;
-  const token = Symbol();
-  entry.dismissal = token;
-  return () => edits.some(edit => edit.dismissal === token);
+  currentHandback = () => edits.at(-1)?.dismissedRun;
+  return entry;
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the

@@ -3791,6 +3791,18 @@ for (const history of ['snapshot', 'redo']) {
   });
 }
 
+test('inline keyboard: undo deletion restores cancellation with the literal', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelGuidedWord(pg, 'tabl');
+  await inlineKey(pg, 'Shift+Home');
+  await inlineKey(pg, 'Backspace');
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineCaret(pg), [0, '@tabl', 5, true]);
+  await inlineKey(pg, 'e');
+  assert.deepEqual(await inlineCaret(pg), [0, '@table', 6, true]);
+  assert.equal(await pg.evaluate(() => window.builderVisits), 1);
+});
+
 test('inline keyboard: undo to an earlier word does not inherit a later cancellation', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided', '@tabl|');
   await inlineKey(pg, 'Shift+Home');

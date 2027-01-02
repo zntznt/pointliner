@@ -23701,6 +23701,7 @@ function commitBaseEdit(content, node, prevText) {
 
 function enterEdit(content, node) {
   content.caretDocument = caretDocument;
+  content.dismissedRun = currentHandback();
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
@@ -23750,6 +23751,8 @@ let _pendingFullRender = false;
 // The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
+// Restore only the handback at the current history position.
+let currentHandback = () => null;
 function recordBuilderHandback(node, before, triggerEdit) {
   const edits = undoStack;
   let entry = triggerEdit;
@@ -23765,11 +23768,8 @@ function recordBuilderHandback(node, before, triggerEdit) {
     if (entry) entry.handback = true;
     if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  // Undo past the handback retires its cancellation; redo revives the same entry.
-  if (!entry) return null;
-  const token = Symbol();
-  entry.dismissal = token;
-  return () => edits.some(edit => edit.dismissal === token);
+  currentHandback = () => edits.at(-1)?.dismissedRun;
+  return entry;
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
@@ -26823,7 +26823,6 @@ function insertSigilNeedsSpace(text, off) {
 
 // A fresh edit covering the sigil starts a new run,
 // even when the replacement text is identical. Redo alone inserts nothing.
-let _dismissedRun = null;
 function continuesDismissedRun(run, session, id, offset, trigger, force, replaced) {
   return !!run && !force && !replaced && run.document === session &&
     run.id === id && run.offset === offset && run.trigger === trigger;
@@ -26842,7 +26841,7 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
+  if (!m) { content.dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
@@ -26850,10 +26849,9 @@ function checkSlash(content, nodeId, opts) {
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
   const node = nodeById(nodeId);
-  if (_dismissedRun?.active && !_dismissedRun.active()) _dismissedRun = null;
   const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
-  if (continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
-  _dismissedRun = null;
+  if (continuesDismissedRun(content.dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
+  content.dismissedRun = null;
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)
@@ -49729,10 +49727,10 @@ function builderReturnTypedText() {
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
   const before = node.text;
-  let active;
+  let entry;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    active = recordBuilderHandback(node, before, st.triggerEdit);
+    entry = recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);
@@ -49741,8 +49739,8 @@ function builderReturnTypedText() {
   // set here, and it may spell a pill longer than it was typed.
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
-  _dismissedRun = typed && st.trigger
-    ? { active, document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
+  if (entry) entry.dismissedRun = typed && st.trigger
+    ? { document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
     : null;
   chromeReturn = { id: node.id, offset };
 }
