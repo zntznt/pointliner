@@ -12220,6 +12220,108 @@ test('#1826 at 320px a long pill wraps inside the line, and the examples banner 
   await ctx.close();
 });
 
+// #2092: a clipped button can still own its center, and a scrolled-out center can hit Done.
+// Read the real clipping ancestor before checking the intended toolbar structure.
+async function editBarGeometry(pg, where, pointId, focusId = pointId) {
+  await settle(pg);
+  const state = await pg.evaluate(() => {
+    const bar = document.getElementById('edit-bar'), strip = document.getElementById('eb-tools');
+    const frame = bar.getBoundingClientRect(), clip = strip.getBoundingClientRect();
+    const buttons = [...bar.querySelectorAll('button')].map(b => {
+      const r = b.getBoundingClientRect(), inside = strip.contains(b);
+      const left = Math.max(0, frame.left, inside ? clip.left : 0);
+      const right = Math.min(innerWidth, frame.right, inside ? clip.right : innerWidth);
+      const visible = Math.max(0, Math.min(right, r.right) - Math.max(left, r.left));
+      const hits = [r.left + 2, r.left + r.width / 2, r.right - 2].map(x =>
+        document.elementFromPoint(x, r.top + r.height / 2)?.closest('button')?.id ?? null);
+      return { id: b.id, inside, disabled: b.disabled, visible, hits, width: r.width, height: r.height,
+        top: r.top, bottom: r.bottom, left: r.left, right: r.right };
+    });
+    return { buttons, height: frame.height, top: Math.max(0, frame.top), bottom: Math.min(innerHeight, frame.bottom),
+      focus: document.activeElement.id || document.activeElement.dataset.id, editing: pointEdit.id,
+      done: document.getElementById('eb-done').innerText.trim(),
+      offset: strip.scrollLeft, range: strip.scrollWidth - strip.clientWidth,
+      cues: ['more-l', 'more-r'].map(c => strip.classList.contains(c)) };
+  });
+  const { buttons, offset, range } = state;
+  assert.equal(state.editing, pointId, where + ': edit target');
+  assert.equal(state.focus, focusId, where + ': focus');
+  assert.equal(state.height, 53, where + ': one row, no extra editor height');
+  assert.equal(state.done, 'Done', where);
+  assert.deepEqual(buttons.map(b => b.id), ['eb-insert', 'eb-todo', 'eb-outdent', 'eb-indent',
+    'eb-up', 'eb-down', 'eb-undo', 'eb-done'], where);
+  const shown = [];
+  for (const b of buttons) {
+    const label = where + ': ' + b.id;
+    assert.ok(b.width >= 38 && b.height >= 40, label + ' target size');
+    assert.ok(b.top >= state.top && b.bottom <= state.bottom, label + ' vertical bounds');
+    if (!b.visible && b.inside && !['eb-undo', 'eb-done', focusId].includes(b.id)) continue;
+    assert.ok(b.width - b.visible < 0.5, label + ' shows ' + b.visible + '/' + b.width + 'px');
+    assert.ok(!shown.length || shown.at(-1).right <= b.left, label + ' overlaps previous action');
+    assert.deepEqual(b.hits, Array(3).fill(b.disabled ? null : b.id), label + ' edge and center hits');
+    shown.push(b);
+  }
+  for (const i of [0, 2, 4]) {
+    assert.equal(shown.includes(buttons[i]), shown.includes(buttons[i + 1]), where + ': split pair ' + buttons[i].id);
+  }
+  assert.deepEqual(buttons.slice(6).map(b => b.disabled), [false, false], where + ': Undo and Done enabled');
+  assert.deepEqual(state.cues, [offset > 1, range - offset > 1], where + ': scroll cues');
+  return { visible: shown.map(b => b.id), pinned: buttons.slice(6).map(b => b.left) };
+}
+
+test('#2092 phone edit bar keeps whole pairs reachable and Undo and Done pinned', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const resize = width => pg.setViewportSize({ width, height: width === 640 ? 360 : 844 });
+  await resize(320);
+  const ids = await pg.evaluate(() => {
+    const [first, middle, last, nested] = ['First', 'Middle', 'Last', 'Nested'].map(t => mkNode(t));
+    first.children = [nested];
+    root.children = [first, middle, last]; buildIndex(root); markDirty(); render();
+    return { middle: middle.id, first: first.id, last: last.id, nested: nested.id };
+  });
+  const strip = pg.locator('#eb-tools');
+  for (const [point, id] of Object.entries(ids)) {
+    await pg.locator(`#outline .node-content[data-id="${id}"]`).tap();
+    const check = phase => editBarGeometry(pg, point + ' ' + phase, id);
+    const start = await check('at rest');
+    assert.ok(start.visible.includes('eb-insert'));
+    await strip.evaluate(el => { el.scrollLeft = el.scrollWidth; });
+    const end = await check('scroll right');
+    assert.ok(end.visible.includes('eb-down'));
+    assert.deepEqual(end.pinned, start.pinned, point + ': Undo and Done stay put');
+    assert.equal(new Set([...start.visible, ...end.visible]).size, 8, point + ': all actions reachable');
+    await strip.evaluate(el => { el.scrollLeft = 0; });
+    assert.deepEqual(await check('scroll left'), start);
+    if (point === 'middle') {
+      for (const width of [390, 640, 320]) {
+        await resize(width);
+        const { visible } = await check('resize ' + width);
+        if (width >= 390) assert.equal(visible.length, 8, 'all actions fit at ' + width);
+      }
+    }
+    await pg.locator('#eb-done').tap(); await settle(pg);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2092 only the six paired actions scroll; focus reveals the far pair and returns', { skip: skip() }, async () => {
+  const pg = await touchPage();
+  const middle = await pg.evaluate(() => {
+    root.children = ['First', 'Middle', 'Last'].map(t => mkNode(t)); buildIndex(root); markDirty(); render();
+    return root.children[1].id;
+  });
+  await pg.locator('#outline .node-content').nth(1).tap();
+  assert.equal((await editBarGeometry(pg, '390px', middle)).visible.length, 8);
+  await pg.setViewportSize({ width: 320, height: 844 });
+  assert.deepEqual(await pg.locator('#eb-tools button').evaluateAll(bs => bs.map(b => b.id)),
+    ['eb-insert', 'eb-todo', 'eb-outdent', 'eb-indent', 'eb-up', 'eb-down']);
+  for (const id of ['eb-down', 'eb-insert', 'eb-undo', 'eb-done']) {
+    await pg.locator('#' + id).focus();
+    await editBarGeometry(pg, 'focus ' + id, middle, id);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
 // #1884 + #1882 — a landscape phone (640x360). With the soft keyboard up, the toolbar and the edit
 // bar left two or three lines of outline, so the toolbar steps aside while the edit bar is up. The
 // same phone has no Ctrl key: the undo toast names the ↺ button and the File menu shows no keycaps.
@@ -18148,3 +18250,142 @@ browserModules.register('click-with-points-picked', registerClickWithPointsPicke
 browserModules.register('file-binding', registerFileBindingTests, { skip, newContext: o => browser.newContext(o), swOrigin, bootIn, waitFn, slotHas, settle });
 browserModules.register('document-updates', registerDocumentUpdateTests, { skip, fresh, resumeOnlyDraft, newContext: o => browser.newContext(o), app: APP, waitFn, settle, slotHas, swOrigin, bootIn });
 browserModules.finish();
+async function phoneEditMiddle() {
+  const pg = await touchPage();
+  await pg.setViewportSize({ width: 320, height: 740 });
+  await pg.evaluate(() => {
+    root.children = ['First', 'Middle', 'Last'].map(t => mkNode(t));
+    buildIndex(root); markDirty(); render();
+  });
+  await pg.locator('#outline .node-content').nth(1).tap();
+  await settle(pg);
+  await pg.evaluate(() => setCaretByOffset(document.activeElement, 2));
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  return pg;
+}
+
+function phoneEditState(pg) {
+  return pg.evaluate(() => {
+    const el = document.activeElement;
+    return el.matches('.node-content[data-editing]') && el.dataset.id === String(pointEdit.id)
+      ? [editableText(el), getCaretOffset(el), undoStack.length] : null;
+  });
+}
+
+test('phone edit: empty Undo speaks and Done commits without pressing the quick bar', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.tap('#eb-undo');
+  await waitFn(pg, () => document.getElementById('a11y-live').textContent === 'Nothing more to undo');
+  assert.equal(await pg.textContent('#flash-hint'), 'Nothing more to undo');
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  await pg.keyboard.insertText('X');
+  await pg.evaluate(() => {
+    window.quickHits = [];
+    quickBar.addEventListener('click', e => quickHits.push(e.target.id), true);
+  });
+  await pg.tap('#eb-done'); await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [
+    pointEdit.id, root.children[1].text, undoStack.length, quickBar.classList.contains('on'),
+    editBar.classList.contains('on'), ioBack.classList.contains('on'), quickHits
+  ]), [null, 'MiXddle', 1, true, false, false, []]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: one Down and one Undo keep pending typing and its caret', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  const order = () => pg.evaluate(() => root.children.map(n => n.text));
+  await pg.keyboard.insertText('X');
+  await pg.tap('#eb-down'); await settle(pg);
+  assert.deepEqual(await order(), ['First', 'Last', 'MiXddle']);
+  assert.deepEqual(await phoneEditState(pg), ['MiXddle', 3, 2]);
+  await pg.tap('#eb-undo'); await settle(pg);
+  assert.deepEqual(await order(), ['First', 'MiXddle', 'Last']);
+  assert.deepEqual(await phoneEditState(pg), ['MiXddle', 3, 1]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: a disabled direction leaves the caret alone', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.setViewportSize({ width: 390, height: 740 });
+  await settle(pg);
+  await pg.tap('#eb-down'); await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 1]);
+  const down = pg.locator('#eb-down');
+  assert.equal(await down.isDisabled(), true);
+  const r = await down.boundingBox();
+  await pg.touchscreen.tap(r.x + r.width / 2, r.y + r.height / 2);
+  await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 1]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: cancel and a real strip swipe never toggle To-do', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  const cdp = await pg.context().newCDPSession(pg);
+  const r = await pg.locator('#eb-todo').boundingBox();
+  const x = Math.round(r.x + r.width - 6), y = Math.round(r.y + r.height / 2);
+  const send = (type, left) => cdp.send('Input.dispatchTouchEvent', {
+    type, touchPoints: left == null ? [] : [{ x: left, y }]
+  });
+  await pg.evaluate(() => document.getElementById('eb-todo').addEventListener('pointerdown',
+    e => { window.cancelId = e.pointerId; }, { once: true }));
+  await send('touchStart', x); await send('touchCancel');
+  const pointerId = await pg.evaluate(() => window.cancelId);
+  assert.equal(typeof pointerId, 'number');
+  await pg.dispatchEvent('#eb-todo', 'pointerup', { pointerId, clientX: x, clientY: y, pointerType: 'touch' });
+  await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  await send('touchStart', x);
+  for (const delta of [18, 36, 54, 72]) await send('touchMove', x - delta);
+  await send('touchEnd');
+  await waitFn(pg, () => document.getElementById('eb-tools').scrollLeft > 0);
+  await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: lifting just outside a captured button cancels even within tap slop', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  const cdp = await pg.context().newCDPSession(pg);
+  const r = await pg.locator('#eb-todo').boundingBox();
+  const x = Math.round(r.x + r.width / 2), y = Math.round(r.y);
+  for (const [type, dy] of [['touchStart', 3], ['touchMove', -4], ['touchEnd', null]]) {
+    await cdp.send('Input.dispatchTouchEvent', { type, touchPoints: dy == null ? [] : [{ x, y: y + dy }] });
+  }
+  await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Middle', 2, 0]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: mid-word Insert preserves the suffix and returns after the sigil', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.tap('#eb-insert'); await settle(pg);
+  assert.equal(await pg.evaluate(() => builderState?.trigger), '@');
+  await pg.keyboard.press('Escape'); await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['Mi @ddle', 4, 1]);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: editor Tab nests and Shift+Tab returns, without entering the bar', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  for (const [key, depth, history] of [['Tab', 1, 1], ['Shift+Tab', 0, 2]]) {
+    await pg.keyboard.press(key); await settle(pg);
+    assert.equal(await pg.evaluate(() => root.children[0].children.length), depth);
+    assert.deepEqual(await phoneEditState(pg), ['Middle', 2, history]);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('phone edit: toolbar focus survives blur delay and Enter returns to the pending caret', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.keyboard.insertText('X');
+  await pg.focus('#eb-insert');
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'eb-insert');
+  await pg.keyboard.press('Tab');
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => document.activeElement.id), 'eb-todo');
+  await pg.keyboard.press('Enter'); await settle(pg);
+  assert.deepEqual(await phoneEditState(pg), ['- [ ] MiXddle', 9, 0]);
+  assert.deepEqual(pageErrors, []);
+});
