@@ -18,14 +18,16 @@
     "behavior"
   ],
   "blockers": [],
-  "next": "Freeze failing browser controls before editing picker and cancellation behavior.",
+  "next": "Review exact published head for architecture and behavior, require CI and release preflight before merge authorization.",
   "items": [
     {
       "id": "A",
       "owner": "Characterization",
       "accept": "Reproduce hidden grid interception and suppressed fresh trigger after undo with actual keyboard and pointer controls.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Baseline Home swallowed x and Enter confirmed the hidden grid. Undo then @ suppressed a fresh builder. Reproduced with keyboard and pointer entry."
+      ]
     },
     {
       "id": "B",
@@ -34,7 +36,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Home, End, click, Escape, focus transfer and adoption return typing and Enter to the editor. All arrows resize; Enter, Tab and pointer confirm once with undo/redo. Shared menus and shortcuts pass."
+      ]
     },
     {
       "id": "C",
@@ -43,7 +47,9 @@
       "requires": [
         "A"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Guided handback, continuation, redo, selection replacement including identical @table, same-ID copy, snapshot undo, forced insert, composition and slash prose pass."
+      ]
     },
     {
       "id": "D",
@@ -53,7 +59,9 @@
         "B",
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "index.html: Compared Chromium focus, caret, active descendant and visibility at 320 light, 390 dark and 1280 both themes. No residual grid or highlight. Fresh builder focused. Native IME and screen reader speech not verified."
+      ]
     },
     {
       "id": "E",
@@ -65,7 +73,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/mutants.json: Seven mutation checks passed. Standalone assembly, symbols, undefined names, dependency comparison, 2884 unit/tool checks and 27 distinct browser checks passed. Independent release reviews and CI are separate gates."
+      ]
     }
   ]
 }

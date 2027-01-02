@@ -4982,6 +4982,24 @@ test('the keyboard and mouse routes to a checkbox now agree', () => {
     'and the click path now does too');
 });
 
+test('inline keyboard: only continuation of the cancelled trigger stays literal', () => {
+  for (const trigger of ['/', '@']) {
+    for (const offset of [0, 2, 19]) {
+      const run = { offset, trigger };
+      for (const candidate of [null, run]) for (const pos of [offset, offset + 1])
+        for (const key of ['/', '@']) for (const force of [false, true]) for (const inserted of [false, true]) {
+          assert.equal(c.continuesDismissedRun(candidate, pos, key, force, inserted),
+            candidate === run && pos === offset && key === trigger && !force && !inserted);
+        }
+    }
+  }
+});
+
+test('inline keyboard: grid and trigger handback use the active interaction', () => {
+  assert.ok(fnBody(_src, 'hideSlashMenu').includes('if (state?.grid) return state.close();'));
+  assert.ok(fnBody(_src, 'checkSlash').includes('continuesDismissedRun(_dismissedRun?.get(node), slashOffset, trigger, opts?.force, replaced)'));
+});
+
 test('undo/redo closes the inline pickers before render (no apply against a detached element)', () => {
   // applyEntry's render() detaches every content element while focusNode re-arms keydown
   // on the new one; a surviving braceState would make the next Enter apply against the
@@ -5630,7 +5648,7 @@ test('paragraph traps: prose slash gate, ¶ alignment, and the fold clearing on 
   // 1) the / block menu inside a PARAGRAPH triggers only at the very start of the text —
   // mid-prose, Enter means LINE BREAK, so an open menu would apply "Bullet" and destroy
   // the paragraph (the reported bug). The @ insert menu stays live everywhere.
-  assert.match(_src, /if \(m\[2\] === '\/' && slashOffset !== 0 && nodeById\(nodeId\)\?\.type === 'para'\) \{ hideSlashMenu\(\); return; \}/,
+  assert.match(_src, /if \(m\[2\] === '\/' && slashOffset !== 0 && node\?\.type === 'para'\) \{ hideSlashMenu\(\); return; \}/,
     'checkSlash must gate the / trigger to text start inside a paragraph');
   // 2) the ¶ replaces the dot IN PLACE: the placeholder dot leaves the layout entirely, so the
   // ¶ (and the paragraph text) align with sibling rows instead of sitting ~10px right.
@@ -31982,7 +32000,7 @@ test('#1108 the trigger stops firing on a bare slash mid-prose', () => {
     .map(m => m[1]).filter(a => a.includes('force'));
   assert.deepEqual(forced, ["content, id, { force: true }"],
     'exactly one call site may bypass the bare-trigger guard: the "Insert a pill" button (#1516)');
-  assert.match(_src, /nodeById\(nodeId\)\?\.type === 'para'\) \{ hideSlashMenu/,
+  assert.match(fnBody(_src, 'checkSlash'), /node\?\.type === 'para'\) \{ hideSlashMenu/,
     'the paragraph carve-out stays: Enter means line break there, so an open menu could eat the block');
 });
 

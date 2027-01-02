@@ -3684,7 +3684,7 @@ async function adoptInlineCopy(pg, text) {
 }
 
 for (const exit of ['End', 'Escape', 'same-point click', 'focus transfer', 'document switch']) {
-  test(`inline keyboard: ${exit} retires the table grid`, { skip: skip() }, async () => {
+  test('inline keyboard: ' + exit + ' retires the table grid', { skip: skip() }, async () => {
     const pg = await inlineEditor('standard', 'Buy |now');
     await tableGrid(pg);
     const other = exit === 'focus transfer';
@@ -3700,7 +3700,7 @@ for (const exit of ['End', 'Escape', 'same-point click', 'focus transfer', 'docu
 }
 
 for (const confirm of ['Enter', 'Tab', 'pointer']) {
-  test(`inline keyboard: visible grid sizes and confirms once by ${confirm}`, { skip: skip() }, async () => {
+  test('inline keyboard: visible grid sizes and confirms once by ' + confirm, { skip: skip() }, async () => {
     const pg = await inlineEditor('standard');
     await tableGrid(pg);
     if (confirm === 'pointer') {
@@ -3757,7 +3757,7 @@ test('inline keyboard: redo restores literal text, continuation undoes separatel
 });
 
 for (const replacement of ['@', '/', '@table']) {
-  test(`inline keyboard: replace selected cancelled word with ${replacement}`, { skip: skip() }, async () => {
+  test('inline keyboard: replace selected cancelled word with ' + replacement, { skip: skip() }, async () => {
     const pg = await inlineEditor('guided');
     await cancelGuidedWord(pg, 'table');
     await inlineKey(pg, 'Shift+Home');
