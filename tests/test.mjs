@@ -18410,6 +18410,9 @@ test('#2085 document evidence shares the reduction without changing check semant
       assert.deepEqual(evidence, {}, expr);
     }
     assert.equal(c.firstEmptyRollup('sum(cost, doc) <= 100', leaf), null);
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost, doc) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('max(cost, document) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= 100'), {}), 'error');
     assert.equal(c.firstEmptyRollup('sum(cost) <= 100', leaf), 'cost');
   } finally {
     vm.runInContext('root = mkRoot(); resetDocCaches();', c._context);

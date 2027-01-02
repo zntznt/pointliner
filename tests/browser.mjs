@@ -2469,6 +2469,40 @@ test('#2085 doc reports unreadable cost even alongside a valid value', { skip: s
 test('#2085 document distinguishes absence, measured zero, 80 and division by zero', { skip: skip() }, () => checkDocumentInputs('document', false));
 test('#2085 document reports unreadable cost even alongside a valid value', { skip: skip() }, () => checkDocumentInputs('document', true));
 
+test('#2085 a changed row invalidates the preview before history or writes', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await seedCalculation(pg, ['avg(cost)'], true);
+  await pg.click('.node-row .addrow-affordance');
+  const field = pg.locator('#io-fld-key');
+  assert.equal(await field.evaluate(el => el.readOnly), true);
+  assert.match(await pg.innerText('#io-card .io-lede'), /Train.*cost: 80/);
+  await pg.evaluate(() => { root.children[0].children[1].text = 'Guesthouse 160'; markDirty(); });
+  const state = () => pg.evaluate(() => [toOpml(root), documentEdits.generation, undoStack.length, redoStack.length]);
+  const before = await state();
+  await field.press('Enter'); await settle(pg);
+  assert.deepEqual(await state(), before);
+  assert.match(await pg.textContent('#flash-hint'), /nothing changed/i);
+  assert.deepEqual(pageErrors, []);
+});
+
+test('#2085 competing columns never guess, and document pills explain their scope on edit', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await seedCalculation(pg, ['avg(cost)', 'min(hours)'], true);
+  assert.equal(await pg.locator('.node-row .addrow-affordance').count(), 0);
+  for (const tip of await pg.locator('.node-row .math-empty').evaluateAll(els => els.map(e => e.title))) {
+    assert.doesNotMatch(tip, /\+ Total|\+ \w+ property/);
+    assert.match(tip, /\{prop (cost|hours):/);
+  }
+  await seedCalculation(pg, ['max(cost, doc)']);
+  const pill = pg.locator('.node-row .math-empty');
+  const reason = await pill.getAttribute('data-recipe');
+  assert.ok((await pill.getAttribute('title')).startsWith(reason));
+  assert.match(reason, /document.*\{prop cost:/);
+  await pill.locator('.math-result').click();
+  assert.equal(await pg.textContent('#io-card .io-lede'), reason);
+  assert.deepEqual(pageErrors, []);
+});
+
 // On paper a total goes at the end of its list; here a roll-up reads what is below it. Three of six people in one
 // study wrote it there and were told "nothing matched". This follows what the app says instead, click by click.
 const totalWrittenBesideItsRows = async (pg, press) => {
