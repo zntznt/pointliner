@@ -3885,6 +3885,13 @@ test('#1460 every control the guide points at is on screen under the name the gu
   // anchor ("Show what links to the point you are on, within 2 steps", "Connect a folder…Auto-save
   // every document"), which is why the anchors are prefixes rather than exact strings.
   const look = (ctl) => {
+    // The guide names the star's action tooltip. Its toggle name stays stable in both states.
+    if (ctl === 'Save this search' || ctl === 'Forget this search') {
+      const star = document.getElementById('search-save');
+      return !!star?.offsetParent && star.title === ctl &&
+        star.getAttribute('aria-label') === 'Save this search' &&
+        star.getAttribute('aria-pressed') === String(ctl === 'Forget this search');
+    }
     const nameOf = el => (el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent || '').trim();
     return [...document.querySelectorAll('*')].some(el =>
       el.offsetParent !== null && nameOf(el).toLowerCase().startsWith(ctl.toLowerCase()));
