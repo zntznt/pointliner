@@ -130,9 +130,10 @@ function builderReturnTypedText() {
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
   const before = node.text;
+  let entry;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
+    entry = recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);
@@ -141,6 +142,8 @@ function builderReturnTypedText() {
   // set here, and it may spell a pill longer than it was typed.
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
-  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  if (entry) entry.dismissedRun = typed && st.trigger
+    ? { document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
+    : null;
   chromeReturn = { id: node.id, offset };
 }

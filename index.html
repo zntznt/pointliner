@@ -22522,7 +22522,10 @@ function cancelCaretFrame() {
   document.removeEventListener('focusin', cancelCaretFrame, true);
 }
 
+// Snapshot undo rebuilds points, but only adoption starts a new caret session.
+let caretDocument = Symbol();
 function forgetDocumentCaret() {
+  caretDocument = Symbol();
   cancelCaretFrame();
   lastEdit = chromeReturn = null;
 }
@@ -23168,7 +23171,7 @@ function attachContentEvents(content, node) {
     // length run, and a menu opened mid-composition would splice at stale offsets.
     // Hide, skip the triggers, and let compositionend re-derive on the committed text.
     if (e.isComposing) { hideInlineMenus(); return; }
-    checkSlash(content, node.id);
+    checkSlash(content, node.id, { inserted: e.data });
     checkLinkTrigger(content, node.id);
     checkBraceTrigger(content, node.id);
     checkTagTrigger(content, node.id);
@@ -23181,11 +23184,11 @@ function attachContentEvents(content, node) {
   // then re-run the trigger chain: the input events were composition-gated, and in
   // some browsers no post-compositionend input fires, so this is the one place the
   // pickers can re-derive against the committed text.
-  content.addEventListener('compositionend', () => {
+  content.addEventListener('compositionend', e => {
     if (!content.dataset.editing) return;
     syncBuffer();
     if (normalizeGrSrcSpans(content, node)) { hideBraceMenu(); tagPicker.hide(); emojiPicker.hide(); hideBracePreview(); return; }
-    checkSlash(content, node.id);
+    checkSlash(content, node.id, { inserted: e.data });
     checkLinkTrigger(content, node.id);
     checkBraceTrigger(content, node.id);
     checkTagTrigger(content, node.id);
@@ -23697,6 +23700,8 @@ function commitBaseEdit(content, node, prevText) {
 }
 
 function enterEdit(content, node) {
+  content.caretDocument = caretDocument;
+  content.dismissedRun = currentHandback(node.id);
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
@@ -23743,22 +23748,28 @@ let _suppressPruneOnFlush = false;
 // and does a whole-tree render so the new point actually appears, instead of the
 // partial single-node re-render that would leave the sibling stub invisible.
 let _pendingFullRender = false;
-// #1596: the text a point's edit is judged against once the command browser has taken focus from it
-// ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
-// cleared by that point's next commit.
+// The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
+// Restore only the handback at the current history position.
+let currentHandback = () => null;
 function recordBuilderHandback(node, before, triggerEdit) {
-  let props = JSON.stringify(node.props || []);
-  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
-    undoStack.pop();
-    before = triggerEdit.prev;
-    props = triggerEdit.props?.prev ?? props;
+  const edits = undoStack;
+  let entry = triggerEdit;
+  if (before !== node.text) {
+    let props = JSON.stringify(node.props || []);
+    if (triggerEdit && triggerEdit === edits.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+      edits.pop();
+      before = triggerEdit.prev;
+      props = triggerEdit.props?.prev ?? props;
+    }
+    stampEdit(node);
+    entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+    if (entry) entry.handback = true;
+    if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  stampEdit(node);
-  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
-  if (entry) entry.handback = true;
-  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+  currentHandback = id => edits.findLast(edit => edit.nodeId === id)?.dismissedRun;
+  return entry;
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
@@ -23890,6 +23901,7 @@ function exitEdit(content, node) {
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
   const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (edit && content.dismissedRun) edit.dismissedRun = content.dismissedRun;
   if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
@@ -24371,8 +24383,10 @@ function onKeyDown(e, id, content, inspectEdit) {
   // none — an open menu would keep owning Enter/Tab at coordinates the caret has left,
   // eating the newline and teleporting the caret back on apply. Hide (cheap no-ops when
   // closed) and let the key fall through to its normal caret movement.
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+  const sizing = isSizePickerOpen();
+  if ((!sizing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || e.key === 'Home' || e.key === 'End') {
     hideInlineMenus();
+    if (sizing) return;
   }
   if (pickerHandledKey()) return;
   function pickerHandledKey() {
@@ -24400,7 +24414,7 @@ function onKeyDown(e, id, content, inspectEdit) {
       if (e.key==='F1' && m.help)         { e.preventDefault(); m.help();   return true; }   // help for the highlighted row (preventDefault beats the browser's own F1)
       break;   // this menu owns the popup; unhandled keys fall through
     }
-    if (isSizePickerOpen()) {
+    if (sizing) {
       if (gridDelegates(e)) {
         e.sizeGridFallback = e.key !== 'F6';
         return true;
@@ -26791,10 +26805,8 @@ function showTodoPicker(nodeId, anchorEl, targets = null) {
 
 const slashMenu = document.getElementById('slash-menu');
 let slashState = null;
-// "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
-// renders / never gets .on) the keydown routing (arrows/Enter/Esc) still fires. The panel's own
-// visibility is a separate concern (positionSlashMenu adds .on only when not lean).
-function isSlashMenuOpen() { return slashState != null; }
+// Lean commands own keys without a visible panel. The grid owns its own keys.
+function isSlashMenuOpen() { return slashState != null && !slashState.grid; }
 slashMenu.addEventListener('mousedown', e => e.preventDefault());
 
 // "/" opens the point-level menu, "@" opens the inline-insert menu.
@@ -26810,10 +26822,14 @@ function insertSigilNeedsSpace(text, off) {
   return i > 0 && !/[\s}]/.test(t[i - 1]);
 }
 
-// `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
-// #1108 suppresses a lone mid-text `@` because typed punctuation is not a command, but a control
-// named "Insert a pill" is not punctuation (#1516).
-let _dismissedRun = null;   // { id, offset } of a trigger whose command window was cancelled mid-word
+// A fresh edit covering the sigil starts a new run,
+// even when the replacement text is identical. Redo alone inserts nothing.
+function continuesDismissedRun(run, session, id, offset, trigger, force, replaced) {
+  return !!run && !force && !replaced && run.document === session &&
+    run.id === id && run.offset === offset && run.trigger === trigger;
+}
+
+// A button forces the menu even for a bare mid-text trigger.
 function checkSlash(content, nodeId, opts) {
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
@@ -26826,14 +26842,17 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
+  if (!m) { content.dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
   // position so it stays correct even when we trim a non-arg ":value" off the query.
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
-  if (_dismissedRun?.id === nodeId && _dismissedRun.offset === slashOffset && !opts?.force) { hideSlashMenu(); return; }
+  const node = nodeById(nodeId);
+  const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
+  if (continuesDismissedRun(content.dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
+  content.dismissedRun = null;
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)
@@ -26847,7 +26866,7 @@ function checkSlash(content, nodeId, opts) {
   // existing tags, so a bare trigger matches nothing and stays quiet. A `/` matches EVERY command
   // when the query is empty, so the "no matches -> hide" branch below can never fire for it.
   if (slashOffset !== 0 && !rawQuery && !(opts && opts.force)) { hideSlashMenu(); return; }
-  if (m[2] === '/' && slashOffset !== 0 && nodeById(nodeId)?.type === 'para') { hideSlashMenu(); return; }
+  if (m[2] === '/' && slashOffset !== 0 && node?.type === 'para') { hideSlashMenu(); return; }
   const { query, hasArg, rawArg, matchWord } = parseSlashQuery(rawQuery, trigger);
   const pool = trigger === '@' ? INSERT_CMDS : blockCmdsPool();
   // "start" is an alias of the single "due" (Schedule) command so /start:VALUE has a
@@ -26890,7 +26909,7 @@ function slashFooterHTML(cmd, trigger) {
 }
 
 function renderSlashMenu() {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   slashMenu.innerHTML = '';
   const list = document.createElement('div'); list.id = 'slash-menu-list';
   list.setAttribute('role', 'listbox');
@@ -26971,7 +26990,7 @@ const leanSlashTip = document.getElementById('lean-slash-tip');
 // hideSlashMenu clears it: an argument typed after /check is not a new match, a reopened menu is.
 let _leanSlashSaid = null;
 function renderLeanSlashTip() {
-  if (!slashState || !leanSlashTip) return;
+  if (!isSlashMenuOpen() || !leanSlashTip) return;
   const { matches, activeIdx, content, slashOffset } = slashState;
   const cmd = matches[activeIdx];
   if (!cmd) { leanSlashTip.classList.remove('on'); return; }
@@ -27010,7 +27029,7 @@ function placeAtCaret(el, content, slashOffset) {
 }
 
 function slashMove(dir) {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   const n = slashState.matches.length;
   slashState.activeIdx = (slashState.activeIdx + dir + n) % n;
   if (isLean()) renderLeanSlashTip(); else renderSlashMenu();
@@ -27018,7 +27037,7 @@ function slashMove(dir) {
 
 let _slashApplyContent = null;   // #1464 B3: see slashApply
 function slashApply() {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   if (slashState.cell) { cellSlashApply(); return; }
   const { nodeId, content, slashOffset, activeIdx, matches, trigger, query, rawArg, stripLen, tailInsert } = slashState;
   const cmd = matches[activeIdx];
@@ -27291,14 +27310,10 @@ function slashApply() {
   markDirty();
 }
 
-// ─── shared grid size picker (used by BOTH /base and @table) ─────────────────
-// Reuses the slash-menu popup element (no separate dialog): picking /base or
-// @table swaps the command list for an N×M grid sizer. Keyboard-first per the
-// §7.2 menu pattern — arrows size, Enter/Tab confirm, Esc cancels back to text;
-// immediate Enter takes the 3×3 default. N = total rows (row 1 is the header).
-let sizePickerState = null;
+// @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
+// The default is 3×3 including the header.
 const SIZE_PICKER_MAX = 8;
-function isSizePickerOpen() { return !!sizePickerState; }
+function isSizePickerOpen() { return !!slashState?.grid; }
 
 function openSizePicker(content, slashOffset, onConfirm) {
   // Reuse the spawning slash/@ popup's caret anchor: the picker is the SAME element,
@@ -27308,7 +27323,8 @@ function openSizePicker(content, slashOffset, onConfirm) {
   // would find no node to measure and reset the popup to 0,0 (the top-left bug).
   const left = slashMenu.style.left, top = slashMenu.style.top;
   hideSlashMenu();
-  sizePickerState = { rows: 3, cols: 3, onConfirm, content, slashOffset };
+  const picker = { rows: 3, cols: 3, onConfirm, content, slashOffset };
+  slashState = { grid: picker, close: closeSizePicker };
   renderSizePicker();
   slashMenu.style.left = left;
   slashMenu.style.top = top;
@@ -27316,6 +27332,7 @@ function openSizePicker(content, slashOffset, onConfirm) {
   // The grid popup is narrower than the command list, so the menu's right-edge
   // overflow correction can only over-shift; nudge back on-screen if needed.
   requestAnimationFrame(() => {
+    if (slashState?.grid !== picker || picker.wrap.parentNode !== slashMenu) return;
     const mr = slashMenu.getBoundingClientRect();
     if (mr.right  > window.innerWidth  - 8) slashMenu.style.left = (window.innerWidth  - mr.width  - 8) + 'px';
     if (mr.bottom > usableBottom()) slashMenu.style.top  = Math.max(8, usableBottom() - mr.height) + 'px';
@@ -27323,11 +27340,13 @@ function openSizePicker(content, slashOffset, onConfirm) {
 }
 
 function renderSizePicker() {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   const { rows, cols } = sizePickerState;
   slashMenu.innerHTML = '';
   slashMenu.classList.add('sp-mode');
   const wrap = document.createElement('div');
+  sizePickerState.wrap = wrap;
   wrap.id = 'size-picker';
   wrap.setAttribute('role', 'dialog');
   wrap.setAttribute('aria-label', 'Table size. Arrow keys to size, Enter to create, Escape to cancel');
@@ -27337,8 +27356,17 @@ function renderSizePicker() {
   for (let r = 0; r < SIZE_PICKER_MAX; r++) for (let c = 0; c < SIZE_PICKER_MAX; c++) {
     const cell = document.createElement('div');
     cell.className = 'sp-cell' + (r < rows && c < cols ? ' on' : '');
-    cell.addEventListener('mouseenter', e => { if (!realHover(e)) return; sizePickerState.rows = r + 1; sizePickerState.cols = c + 1; renderSizePicker(); });
-    cell.addEventListener('mousedown', e => { e.preventDefault(); sizePickerState.rows = r + 1; sizePickerState.cols = c + 1; sizePickerConfirm(); });
+    cell.addEventListener('mouseenter', e => {
+      if (slashState?.grid?.wrap !== wrap || !realHover(e)) return;
+      sizePickerState.rows = r + 1; sizePickerState.cols = c + 1;
+      renderSizePicker();
+    });
+    cell.addEventListener('mousedown', e => {
+      if (slashState?.grid?.wrap !== wrap) return;
+      e.preventDefault();
+      sizePickerState.rows = r + 1; sizePickerState.cols = c + 1;
+      sizePickerConfirm();
+    });
     grid.appendChild(cell);
   }
   wrap.appendChild(grid);
@@ -27355,6 +27383,7 @@ function renderSizePicker() {
 }
 
 function sizePickerMove(dRow, dCol) {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   sizePickerState.rows = Math.max(1, Math.min(SIZE_PICKER_MAX, sizePickerState.rows + dRow));
   sizePickerState.cols = Math.max(1, Math.min(SIZE_PICKER_MAX, sizePickerState.cols + dCol));
@@ -27362,6 +27391,7 @@ function sizePickerMove(dRow, dCol) {
 }
 
 function sizePickerConfirm() {
+  const sizePickerState = slashState?.grid;
   if (!sizePickerState) return;
   const { rows, cols, onConfirm } = sizePickerState;
   closeSizePicker();
@@ -27369,9 +27399,13 @@ function sizePickerConfirm() {
 }
 
 function closeSizePicker() {
-  sizePickerState = null;
-  slashMenu.classList.remove('on', 'sp-mode');
-  slashMenu.innerHTML = '';
+  if (!isSizePickerOpen()) return;
+  const { wrap } = slashState.grid;
+  slashState = null;
+  slashMenu.classList.remove('sp-mode');
+  if (wrap.parentNode !== slashMenu) return;
+  wrap.remove();
+  slashMenu.classList.remove('on');
 }
 
 // Land focus in a freshly-created base's HEADER cell (#441; #922 header half). focusNode()
@@ -35543,7 +35577,16 @@ function roveTo(from, to) {
   to.focus();
 }
 
-function hideSlashMenu() { slashState?.content?.removeAttribute('aria-activedescendant'); slashState?.content?.removeAttribute('aria-controls'); slashMenu.classList.remove('on'); leanSlashTip?.classList.remove('on'); _leanSlashSaid = null; slashState = null; }
+function hideSlashMenu() {
+  const state = slashState;
+  if (state?.grid) return state.close();
+  state?.content?.removeAttribute('aria-activedescendant');
+  state?.content?.removeAttribute('aria-controls');
+  slashMenu.classList.remove('on');
+  leanSlashTip?.classList.remove('on');
+  _leanSlashSaid = null;
+  slashState = null;
+}
 
 // ─── link picker ([[ trigger) ─────────────────────────────────────────────────
 // Always on (UXP-4: a built capability with no front door is non-conformant).
@@ -38127,7 +38170,8 @@ function flushActiveTextEdit() {
   // A structural edit advances this baseline before exitEdit can see the typing. Stamp the
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
-  recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  const edit = recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  if (edit && el.dismissedRun) edit.dismissedRun = el.dismissedRun;
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 
@@ -49685,9 +49729,10 @@ function builderReturnTypedText() {
   // The apply path's text and coordinates: the refolded row's DOM would destroy a pill. (#1396)
   const from = builderSpliceOffset(node, st.offset), run = (st.trigger ? 1 : 0) + (typed || st.query).length;
   const before = node.text;
+  let entry;
   if (typed) {
     node.text = restoreTypedRun(builderSpliceText(node), from, st.query.length, typed).text;
-    if (before !== node.text) recordBuilderHandback(node, before, st.triggerEdit);
+    entry = recordBuilderHandback(node, before, st.triggerEdit);
     markDirty();
     // The row already blurred. Only enterEdit should expose source if the caret returns.
     repaintNodeContent(node);
@@ -49696,7 +49741,9 @@ function builderReturnTypedText() {
   // set here, and it may spell a pill longer than it was typed.
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
-  if (typed && st.trigger) _dismissedRun = { id: node.id, offset: offset - run };
+  if (entry) entry.dismissedRun = typed && st.trigger
+    ? { document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
+    : null;
   chromeReturn = { id: node.id, offset };
 }
 // Keep the toolbar Command-browser button's pressed state in sync with the modal.

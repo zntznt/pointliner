@@ -5,10 +5,8 @@
 
 const slashMenu = document.getElementById('slash-menu');
 let slashState = null;
-// "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
-// renders / never gets .on) the keydown routing (arrows/Enter/Esc) still fires. The panel's own
-// visibility is a separate concern (positionSlashMenu adds .on only when not lean).
-function isSlashMenuOpen() { return slashState != null; }
+// Lean commands own keys without a visible panel. The grid owns its own keys.
+function isSlashMenuOpen() { return slashState != null && !slashState.grid; }
 slashMenu.addEventListener('mousedown', e => e.preventDefault());
 
 // "/" opens the point-level menu, "@" opens the inline-insert menu.
@@ -24,10 +22,14 @@ function insertSigilNeedsSpace(text, off) {
   return i > 0 && !/[\s}]/.test(t[i - 1]);
 }
 
-// `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
-// #1108 suppresses a lone mid-text `@` because typed punctuation is not a command, but a control
-// named "Insert a pill" is not punctuation (#1516).
-let _dismissedRun = null;   // { id, offset } of a trigger whose command window was cancelled mid-word
+// A fresh edit covering the sigil starts a new run,
+// even when the replacement text is identical. Redo alone inserts nothing.
+function continuesDismissedRun(run, session, id, offset, trigger, force, replaced) {
+  return !!run && !force && !replaced && run.document === session &&
+    run.id === id && run.offset === offset && run.trigger === trigger;
+}
+
+// A button forces the menu even for a bare mid-text trigger.
 function checkSlash(content, nodeId, opts) {
   const pos = getCaretOffset(content);
   const before = editableText(content).slice(0, pos);
@@ -40,14 +42,17 @@ function checkSlash(content, nodeId, opts) {
   // brace ({= sum(cost)}/base) must open the menu, not stay glued to the pill as literal text. The
   // no-match branch below hides the menu, so a stray `}/2` in prose just flashes and closes (safe) (#919).
   const m = before.match(/(^|[\s}])([/@])(\w*(?::.*)?)$/);
-  if (!m) { _dismissedRun = null; hideSlashMenu(); return; }
+  if (!m) { content.dismissedRun = null; hideSlashMenu(); return; }
   const trigger = m[2];
   const rawQuery = m[3];                                // what the regex captured (orig case)
   // The trigger char sits right before the captured query; pin the offset to that
   // position so it stays correct even when we trim a non-arg ":value" off the query.
   const slashOffset = pos - rawQuery.length - 1;
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
-  if (_dismissedRun?.id === nodeId && _dismissedRun.offset === slashOffset && !opts?.force) { hideSlashMenu(); return; }
+  const node = nodeById(nodeId);
+  const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
+  if (continuesDismissedRun(content.dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
+  content.dismissedRun = null;
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop
   // the menu — and Enter (which means LINE BREAK in a paragraph, the sanctioned P1 exception)
@@ -61,7 +66,7 @@ function checkSlash(content, nodeId, opts) {
   // existing tags, so a bare trigger matches nothing and stays quiet. A `/` matches EVERY command
   // when the query is empty, so the "no matches -> hide" branch below can never fire for it.
   if (slashOffset !== 0 && !rawQuery && !(opts && opts.force)) { hideSlashMenu(); return; }
-  if (m[2] === '/' && slashOffset !== 0 && nodeById(nodeId)?.type === 'para') { hideSlashMenu(); return; }
+  if (m[2] === '/' && slashOffset !== 0 && node?.type === 'para') { hideSlashMenu(); return; }
   const { query, hasArg, rawArg, matchWord } = parseSlashQuery(rawQuery, trigger);
   const pool = trigger === '@' ? INSERT_CMDS : blockCmdsPool();
   // "start" is an alias of the single "due" (Schedule) command so /start:VALUE has a
@@ -104,7 +109,7 @@ function slashFooterHTML(cmd, trigger) {
 }
 
 function renderSlashMenu() {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   slashMenu.innerHTML = '';
   const list = document.createElement('div'); list.id = 'slash-menu-list';
   list.setAttribute('role', 'listbox');
@@ -185,7 +190,7 @@ const leanSlashTip = document.getElementById('lean-slash-tip');
 // hideSlashMenu clears it: an argument typed after /check is not a new match, a reopened menu is.
 let _leanSlashSaid = null;
 function renderLeanSlashTip() {
-  if (!slashState || !leanSlashTip) return;
+  if (!isSlashMenuOpen() || !leanSlashTip) return;
   const { matches, activeIdx, content, slashOffset } = slashState;
   const cmd = matches[activeIdx];
   if (!cmd) { leanSlashTip.classList.remove('on'); return; }
@@ -224,7 +229,7 @@ function placeAtCaret(el, content, slashOffset) {
 }
 
 function slashMove(dir) {
-  if (!slashState) return;
+  if (!isSlashMenuOpen()) return;
   const n = slashState.matches.length;
   slashState.activeIdx = (slashState.activeIdx + dir + n) % n;
   if (isLean()) renderLeanSlashTip(); else renderSlashMenu();

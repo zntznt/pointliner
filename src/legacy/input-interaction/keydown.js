@@ -173,8 +173,10 @@ function onKeyDown(e, id, content, inspectEdit) {
   // none — an open menu would keep owning Enter/Tab at coordinates the caret has left,
   // eating the newline and teleporting the caret back on apply. Hide (cheap no-ops when
   // closed) and let the key fall through to its normal caret movement.
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'Home' || e.key === 'End') {
+  const sizing = isSizePickerOpen();
+  if ((!sizing && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) || e.key === 'Home' || e.key === 'End') {
     hideInlineMenus();
+    if (sizing) return;
   }
   if (pickerHandledKey()) return;
   function pickerHandledKey() {
@@ -202,7 +204,7 @@ function onKeyDown(e, id, content, inspectEdit) {
       if (e.key==='F1' && m.help)         { e.preventDefault(); m.help();   return true; }   // help for the highlighted row (preventDefault beats the browser's own F1)
       break;   // this menu owns the popup; unhandled keys fall through
     }
-    if (isSizePickerOpen()) {
+    if (sizing) {
       if (gridDelegates(e)) {
         e.sizeGridFallback = e.key !== 'F6';
         return true;

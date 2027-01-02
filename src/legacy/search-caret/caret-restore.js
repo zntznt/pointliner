@@ -30,7 +30,10 @@ function cancelCaretFrame() {
   document.removeEventListener('focusin', cancelCaretFrame, true);
 }
 
+// Snapshot undo rebuilds points, but only adoption starts a new caret session.
+let caretDocument = Symbol();
 function forgetDocumentCaret() {
+  caretDocument = Symbol();
   cancelCaretFrame();
   lastEdit = chromeReturn = null;
 }

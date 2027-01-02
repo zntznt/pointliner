@@ -143,7 +143,8 @@ function flushActiveTextEdit() {
   // A structural edit advances this baseline before exitEdit can see the typing. Stamp the
   // content here, and carry the prop snapshots in the same undo entry so undo removes the stamp.
   if (editStampVerdict({ text: next, prevText: prev }).stamp) stampEdit(node);
-  recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  const edit = recordTextEdit(pointEdit.id, prev, next, propsJsonBefore, JSON.stringify(node.props || []));
+  if (edit && el.dismissedRun) edit.dismissedRun = el.dismissedRun;
   el.dataset.prevText = next; // folded baseline so exitEdit won't double-record
 }
 

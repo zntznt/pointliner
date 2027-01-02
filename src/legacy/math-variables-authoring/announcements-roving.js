@@ -71,4 +71,13 @@ function roveTo(from, to) {
   to.focus();
 }
 
-function hideSlashMenu() { slashState?.content?.removeAttribute('aria-activedescendant'); slashState?.content?.removeAttribute('aria-controls'); slashMenu.classList.remove('on'); leanSlashTip?.classList.remove('on'); _leanSlashSaid = null; slashState = null; }
+function hideSlashMenu() {
+  const state = slashState;
+  if (state?.grid) return state.close();
+  state?.content?.removeAttribute('aria-activedescendant');
+  state?.content?.removeAttribute('aria-controls');
+  slashMenu.classList.remove('on');
+  leanSlashTip?.classList.remove('on');
+  _leanSlashSaid = null;
+  slashState = null;
+}

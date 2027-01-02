@@ -1769,6 +1769,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `chromeReturn`
 - `caretFrame`
 - `cancelCaretFrame`
+- `caretDocument` — Snapshot undo rebuilds points, but only adoption starts a new caret session.
 - `forgetDocumentCaret`
 - `armChromeReturn`
 - `deferCaretFrame` — Chrome return and virtual-row navigation compete for one caret. A later
@@ -1852,7 +1853,8 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `enterEdit`
 - `_suppressPruneOnFlush` — When applyInlineReplace flushes the active edit mid-insert (its `ed.blur()`), the
 - `_pendingFullRender` — Set when a STRUCTURAL change happens mid-edit (e.g. link-and-create adds a new
-- `_editStampCarry` — #1596: the text a point's edit is judged against once the command browser has taken focus from it
+- `_editStampCarry` — The blur that opens the builder leaves the next commit its comparison text.
+- `currentHandback` — Restore only the handback at the current history position.
 - `recordBuilderHandback`
 - `builderOwnText` — #1596: the point's text without the trigger run the open command browser holds, or null when the
 - `ownStateSig` — #1795: everything a point holds except its children, as one comparable string. exitEdit bumps the
@@ -2076,10 +2078,10 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `slashMenu`
 - `slashState`
-- `isSlashMenuOpen` — "open" = slashState exists, NOT the visible .on class — so in lean mode (where the panel never
+- `isSlashMenuOpen` — Lean commands own keys without a visible panel. The grid owns its own keys.
 - `insertSigilNeedsSpace` — "/" opens the point-level menu, "@" opens the inline-insert menu.
-- `_dismissedRun` — `opts.force` = a BUTTON asked for this menu, so the bare-trigger carve-out below does not apply.
-- `checkSlash`
+- `continuesDismissedRun` — A fresh edit covering the sigil starts a new run,
+- `checkSlash` — A button forces the menu even for a bare mid-text trigger.
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the
 - `renderSlashMenu`
 - `positionSlashMenu`
@@ -2094,12 +2096,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `_slashApplyContent`
 - `slashApply`
 
-## shared grid size picker (used by BOTH /base and @table)
-
 [`src/legacy/command-menus-dialog-shell/grid-picker.js`](../src/legacy/command-menus-dialog-shell/grid-picker.js)
 
-- `sizePickerState` — Reuses the slash-menu popup element (no separate dialog): picking /base or
-- `SIZE_PICKER_MAX`
+- `SIZE_PICKER_MAX` — @table reuses the slash popup. Arrows size, Enter/Tab confirm, Esc cancels.
 - `isSizePickerOpen`
 - `openSizePicker`
 - `renderSizePicker`

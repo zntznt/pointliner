@@ -1,5 +1,7 @@
 
 function enterEdit(content, node) {
+  content.caretDocument = caretDocument;
+  content.dismissedRun = currentHandback(node.id);
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;
@@ -46,22 +48,28 @@ let _suppressPruneOnFlush = false;
 // and does a whole-tree render so the new point actually appears, instead of the
 // partial single-node re-render that would leave the sibling stub invisible.
 let _pendingFullRender = false;
-// #1596: the text a point's edit is judged against once the command browser has taken focus from it
-// ({ id, text }, or null). See editStampVerdict. Set by the blur that opens the browser, read and
-// cleared by that point's next commit.
+// The blur that opens the builder leaves the next commit its comparison text.
 let _editStampCarry = null;
 
+// Restore only the handback at the current history position.
+let currentHandback = () => null;
 function recordBuilderHandback(node, before, triggerEdit) {
-  let props = JSON.stringify(node.props || []);
-  if (triggerEdit && triggerEdit === undoStack.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
-    undoStack.pop();
-    before = triggerEdit.prev;
-    props = triggerEdit.props?.prev ?? props;
+  const edits = undoStack;
+  let entry = triggerEdit;
+  if (before !== node.text) {
+    let props = JSON.stringify(node.props || []);
+    if (triggerEdit && triggerEdit === edits.at(-1) && triggerEdit.nodeId === node.id && triggerEdit.next === before) {
+      edits.pop();
+      before = triggerEdit.prev;
+      props = triggerEdit.props?.prev ?? props;
+    }
+    stampEdit(node);
+    entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
+    if (entry) entry.handback = true;
+    if (_editStampCarry?.id === node.id) _editStampCarry = null;
   }
-  stampEdit(node);
-  const entry = recordTextEdit(node.id, before, node.text, props, JSON.stringify(node.props || []));
-  if (entry) entry.handback = true;
-  if (_editStampCarry?.id === node.id) _editStampCarry = null;
+  currentHandback = id => edits.findLast(edit => edit.nodeId === id)?.dismissedRun;
+  return entry;
 }
 
 // #1596: the point's text without the trigger run the open command browser holds, or null when the
@@ -193,6 +201,7 @@ function exitEdit(content, node) {
   else if (carried != null) _editStampCarry = null;
   if (sv.stamp) stampEdit(node);
   const edit = recordCommittedEdit(node, prevText, propsJsonBefore, foldedInput);
+  if (edit && content.dismissedRun) edit.dismissedRun = content.dismissedRun;
   if (builderState?.trigger && sv.carry != null) builderState.triggerEdit = edit;
   // #1357: the retry's rewrites are recorded AFTER the user's own edit, so the first undo takes
   // the promotions back off and the second takes the value away. The other order would leave one
