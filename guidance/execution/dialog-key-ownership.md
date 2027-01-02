@@ -18,21 +18,25 @@
     "ux"
   ],
   "blockers": [],
-  "next": "Trace baseline behavior and agree the ownership matrix before implementation.",
+  "next": "Require independent architecture and UX reviews of this head, green CI and release preflight. Await approval before merge and verify production. Leave #1836 open.",
   "items": [
     {
       "id": "A",
       "owner": "Characterization",
       "accept": "Trace the baseline through Properties, Start, Due, Repeat and the shared calendar. Record target and active element, prevention, model, draft and undo depth. Separate actual key presses, prior cancellation without stopping propagation, synthetic composition and initial keyCode 229.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "guidance/key-routing-map.md: On the baseline, 29 of 35 routes acted after prior cancellation in each engine; five wrote data. Synthetic composition and 229 gave the same count."
+      ]
     },
     {
       "id": "B",
       "owner": "Routing contract",
       "accept": "Map local ownership, dialog fallback and return focus. Exercise reopened dialogs and rebuilt rows. Separate a visible calendar from grid focus. Preserve desktop and touch behavior and normal Tab and Shift+Tab.",
       "requires": [],
-      "evidence": []
+      "evidence": [
+        "guidance/key-routing-map.md: Mapped Properties, Schedule, shared grid and month controls, date-cell return and shell fallback. Checked rebuilt rows, reopened drafts, Tab and Shift+Tab with keyboard input."
+      ]
     },
     {
       "id": "C",
@@ -42,7 +46,9 @@
         "A",
         "B"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/browser.mjs: Seven guarded handlers preserve ordinary behavior. All 35 ordinary outcomes matched the baseline per engine; all 105 protected probes per engine left state intact."
+      ]
     },
     {
       "id": "D",
@@ -53,7 +59,9 @@
         "B",
         "C"
       ],
-      "evidence": []
+      "evidence": [
+        "tests/mutants.json: Seven regressions failed on unchanged HTML and passed after the fix. Each independently disabled guard was caught. Ten focused browser cases passed including date cells, draft recovery and range saves."
+      ]
     },
     {
       "id": "E",
@@ -65,7 +73,9 @@
         "C",
         "D"
       ],
-      "evidence": []
+      "evidence": [
+        "guidance/plans/dialog-key-ownership.md: Both themes checked on desktop and narrow touch emulation. Properties retained key focus and Due stayed open. Chromium and WebKit replayed identical HTML; WebKit reported a ResizeObserver diagnostic on both builds. Synthetic composition only. Assembly, symbols, undefined names, dependency comparison and 2687 unit tests passed."
+      ]
     }
   ]
 }
