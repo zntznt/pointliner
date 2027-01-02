@@ -1013,6 +1013,340 @@ test('pills sit on the text baseline, stay balanced, and hovering one moves noth
   await pg.close();
 });
 
+// Hold only the search deadline: leave real key events, focus frames and Playwright clicks live.
+async function searchPage(saved = []) {
+  const pg = await fresh();
+  await pg.evaluate(saved => {
+    document.activeElement.blur();
+    root.children = ['Train', 'Guesthouse', 'Final'].map(t => mkNode(t));
+    root.savedSearches = saved;
+    buildIndex(root, null); markDirty(); render(); renderSavedSearches();
+    undoStack.length = redoStack.length = 0;
+    const timers = new Map(), later = window.setTimeout, cancel = window.clearTimeout;
+    let id = 0;
+    window.setTimeout = (fn, ms, ...args) => {
+      if (ms !== 140) return later(fn, ms, ...args);
+      timers.set(--id, () => fn(...args));
+      return id;
+    };
+    window.clearTimeout = key => { if (!timers.delete(key)) cancel(key); };
+    window.searchDeadline = () => {
+      for (const [key, run] of [...timers]) if (timers.delete(key)) run();
+    };
+    const log = window.searchTrace = { applied: [], counts: [], walks: 0 };
+    const parse = parseSearchQuery, say = announce, count = searchMatchCounts;
+    parseSearchQuery = q => { log.applied.push(q); return parse(q); };
+    announce = msg => { if (/matching points?/.test(msg)) log.counts.push(msg); return say(msg); };
+    searchMatchCounts = vp => { log.walks++; return count(vp); };
+    window.pendingSearch = () => timers.size;
+  }, saved);
+  return pg;
+}
+
+async function typeSearch(pg, text) {
+  await pg.click('#search-box');
+  await pg.keyboard.press('Control+a');
+  await pg.keyboard.type(text);
+}
+
+async function checkQuery(pg, value, applied, start = value.length, end = start) {
+  assert.deepEqual(await pg.evaluate(() => {
+    const box = document.querySelector('#search-box');
+    return [document.activeElement.id, box.value, searchQuery, box.selectionStart, box.selectionEnd];
+  }), ['search-box', value, applied, start, end]);
+}
+
+async function checkSearchEditor(pg, id, text) {
+  assert.deepEqual(await pg.evaluate(() => {
+    const el = document.activeElement;
+    return [el.dataset.id, pointEdit.id, editableText(el), getCaretOffset(el), getSelection().isCollapsed];
+  }), [id, id, text, text.length, true]);
+}
+
+test('search actions: fast and settled Down edit the same match across the deadline', { skip: skip() }, async () => {
+  for (const timing of ['pending', 'settled', 'edited back']) {
+    const pg = await searchPage();
+    const id = await pg.evaluate(() => root.children[1].id);
+    await typeSearch(pg, 'Guesthouse');
+    await checkQuery(pg, 'Guesthouse', '');
+    assert.equal(await pg.evaluate(() => pendingSearch()), 1);
+    if (timing !== 'pending') {
+      await pg.evaluate(() => searchDeadline());
+      await checkQuery(pg, 'Guesthouse', 'Guesthouse');
+    }
+    if (timing === 'edited back') {
+      await pg.keyboard.type('x');
+      await pg.keyboard.press('Backspace');
+      await pg.keyboard.press('Space');
+    }
+    await pg.keyboard.press('ArrowDown');
+    await checkSearchEditor(pg, id, 'Guesthouse');
+    assert.equal(await pg.evaluate(() => pendingSearch()), 0, timing);
+    assert.deepEqual(await pg.evaluate(() => [searchQuery, flatRows.map(r => r.node.id), undoStack.length, redoStack.length]),
+      ['Guesthouse', [id], 0, 0], timing);
+    await pg.keyboard.type('x');
+    await checkSearchEditor(pg, id, 'Guesthousex');
+    await pg.evaluate(() => searchDeadline());
+    await settle(pg);
+    await checkSearchEditor(pg, id, 'Guesthousex');
+    await pg.keyboard.type('y');
+    await checkSearchEditor(pg, id, 'Guesthousexy');
+    assert.deepEqual(await pg.evaluate(() => searchTrace),
+      { applied: ['Guesthouse'], counts: ['1 matching point'], walks: 1 }, timing);
+    await pg.keyboard.press('Escape');
+    assert.deepEqual(await pg.evaluate(() => root.children.map(n => n.text)), ['Train', 'Guesthousexy', 'Final']);
+    assert.deepEqual(pageErrors, []);
+    await pg.close();
+  }
+});
+
+test('search actions: changed filter skips collapsed context and honors inherited tags in zoom', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  const [parent, id] = await pg.evaluate(() => {
+    const trip = mkNode('Trip #travel'), stop = mkNode('Stop'), guest = mkNode('Guesthouse');
+    stop.collapsed = true; stop.children = [guest]; trip.children = [mkNode('Train'), stop];
+    root.children = [mkNode('Guesthouse #travel'), trip];
+    buildIndex(root, null); zoomRoot.to(trip.id); markDirty(); render();
+    return [stop.id, guest.id];
+  });
+  await typeSearch(pg, 'Train');
+  await pg.evaluate(() => searchDeadline());
+  await typeSearch(pg, '#travel Guesthouse');
+  await checkQuery(pg, '#travel Guesthouse', 'Train');
+  await pg.keyboard.press('ArrowDown');
+  await checkSearchEditor(pg, id, 'Guesthouse');
+  assert.deepEqual(await pg.evaluate(() => flatRows.map(r => [r.node.id, r.highlight])), [[parent, false], [id, true]]);
+  await pg.keyboard.type('z');
+  await pg.evaluate(() => searchDeadline());
+  await checkSearchEditor(pg, id, 'Guesthousez');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: no local result retains selection even with folder or outside hits', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await pg.evaluate(() => {
+    const trip = root.children[0]; trip.children = [mkNode('Local')];
+    const other = mkRoot(); other.docId = 'other'; other.children = [mkNode('Remote')];
+    docLocation.resume({ name: 'ws' });
+    workspaceIndex = buildWorkspaceIndex([{ docId: 'other', name: 'Away.opml', root: other }]);
+    buildIndex(root, null); zoomRoot.to(trip.id); markDirty(); render();
+  });
+  for (const q of ['Missing', 'Remote', 'Final']) {
+    await typeSearch(pg, q);
+    await pg.keyboard.press('Shift+ArrowLeft');
+    await pg.keyboard.press('ArrowDown');
+    await checkQuery(pg, q, q, q.length - 1, q.length);
+    await pg.evaluate(() => searchDeadline());
+    await pg.keyboard.press('ArrowDown');
+    await checkQuery(pg, q, q, q.length - 1, q.length);
+    assert.equal(await pg.evaluate(() => flatRows.length), 0);
+    assert.equal(await pg.locator('.sh-ws-item').count(), q === 'Remote' ? 1 : 0);
+  }
+  assert.deepEqual(await pg.evaluate(() => searchTrace.applied), ['Missing', 'Remote', 'Final']);
+  await typeSearch(pg, '   ');
+  await pg.keyboard.press('ArrowDown');
+  await pg.evaluate(() => searchDeadline());
+  await checkSearchEditor(pg, await pg.evaluate(() => root.children[0].children[0].id), 'Local');
+  assert.equal(await pg.evaluate(() => searchQuery), '');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: settled Down reaches a virtualized first match', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  const id = await pg.evaluate(() => {
+    root.children = Array.from({ length: 300 }, (_, i) => mkNode('Stop ' + i));
+    buildIndex(root, null); markDirty(); render();
+    return root.children[0].id;
+  });
+  await typeSearch(pg, 'Stop');
+  await pg.evaluate(() => { searchDeadline(); window.scrollTo(0, 4000); });
+  await waitFn(pg, id => !document.querySelector('.node-content[data-id="' + id + '"]'), id);
+  await pg.keyboard.press('ArrowDown');
+  await waitFn(pg, id => document.activeElement.dataset.id === id, id);
+  await pg.keyboard.type('x');
+  await checkSearchEditor(pg, id, 'Stop 0x');
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: composition yields and clear, Escape and chip activation retire pending input', { skip: skip() }, async () => {
+  const pg = await searchPage(['Final']);
+  await typeSearch(pg, 'Train');
+  // Playwright has no IME candidate keyboard; supply both browser event shapes.
+  for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+    assert.equal(await pg.evaluate(init => document.activeElement.dispatchEvent(new KeyboardEvent('keydown',
+      { key: 'ArrowDown', bubbles: true, cancelable: true, ...init })), init), true);
+    await checkQuery(pg, 'Train', '');
+  }
+  await pg.click('#search-clear');
+  await pg.evaluate(() => searchDeadline());
+  await checkQuery(pg, '', '');
+  await pg.keyboard.type('Guesthouse');
+  await pg.click('#sh-saved-list .sh-chip-q');
+  await pg.evaluate(() => searchDeadline());
+  await checkQuery(pg, 'Final', 'Final');
+  await typeSearch(pg, 'Train');
+  await pg.keyboard.press('Escape');
+  await pg.evaluate(() => searchDeadline());
+  assert.deepEqual(await pg.evaluate(() => [document.activeElement.id === 'search-box',
+    document.querySelector('#search-box').value, searchQuery, searchTrace.applied.filter(Boolean)]), [false, '', '', ['Final']]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+// Read the hidden controls too: focusing search would rebuild the chips and mask a stale restore.
+async function checkBookmarks(pg, query, saved, undoDepth, redoDepth) {
+  const state = await pg.evaluate(() => {
+    const star = document.querySelector('#search-save');
+    return {
+      query: document.querySelector('#search-box').value, saved: root.savedSearches || [],
+      history: [undoStack.length, redoStack.length], hidden: document.querySelector('#sh-saved').hidden,
+      star: [star.classList.contains('on'), star.getAttribute('aria-pressed'), star.getAttribute('aria-label'), star.title],
+      chips: [...document.querySelectorAll('#sh-saved-list .sh-chip')].map(c => [
+        c.dataset.q, c.querySelector('.sh-chip-q').textContent, c.getAttribute('aria-label'),
+        c.querySelector('.sh-chip-x').getAttribute('aria-label')])
+    };
+  });
+  const pressed = saved.includes(query.trim()), label = pressed ? 'Forget this search' : 'Save this search';
+  assert.deepEqual(state, {
+    query, saved, history: [undoDepth, redoDepth], hidden: !saved.length,
+    star: [!!query.trim(), String(pressed), label, label],
+    chips: saved.map(q => [q, q, 'Apply saved search: ' + q, 'Forget saved search: ' + q])
+  });
+}
+
+test('search actions: star before debounce owns one step after prose and survives OPML', { skip: skip() }, async () => {
+  const pg = await searchPage(['Final']);
+  await pg.locator('#outline .node-content').first().click();
+  await pg.keyboard.press('End');
+  await pg.keyboard.type('x');
+  await typeSearch(pg, 'Guesthouse');
+  await pg.keyboard.press('ArrowLeft');
+  await checkBookmarks(pg, 'Guesthouse', ['Final'], 1, 0);
+  await pg.click('#search-save');
+  await checkQuery(pg, 'Guesthouse', '', 9);
+  await checkBookmarks(pg, 'Guesthouse', ['Final', 'Guesthouse'], 2, 0);
+  assert.deepEqual(await pg.evaluate(() => fromOpml(toOpml(root)).savedSearches), ['Final', 'Guesthouse']);
+  await pg.evaluate(() => searchDeadline());
+  await checkQuery(pg, 'Guesthouse', 'Guesthouse', 9);
+  await pg.keyboard.press('ArrowDown');
+  await pg.keyboard.press('Control+z');
+  await checkBookmarks(pg, 'Guesthouse', ['Final'], 1, 1);
+  assert.equal(await pg.evaluate(() => root.children[0].text), 'Trainx');
+  await pg.keyboard.press('Control+y');
+  await checkBookmarks(pg, 'Guesthouse', ['Final', 'Guesthouse'], 2, 0);
+  assert.deepEqual(await pg.evaluate(() => [root.children[0].text, searchQuery, searchTrace.applied,
+    document.activeElement.id === 'search-box']), ['Trainx', 'Guesthouse', ['Guesthouse'], false]);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: star and every chip removal restore the middle bookmark in order', { skip: skip() }, async () => {
+  const saved = ['Train', 'Guesthouse', 'Final'], remaining = ['Train', 'Final'];
+  const pg = await searchPage(saved);
+  for (const action of ['star', 'pointer', 'Enter', 'Space', 'Delete', 'Backspace']) {
+    await typeSearch(pg, 'Guesthouse');
+    await pg.evaluate(() => searchDeadline());
+    await pg.keyboard.press('Shift+ArrowLeft');
+    const chip = pg.locator('#sh-saved-list .sh-chip').nth(1);
+    const remove = chip.locator('.sh-chip-x');
+    if (action === 'star') await pg.click('#search-save');
+    else if (action === 'pointer') await remove.click();
+    else {
+      await (['Enter', 'Space'].includes(action) ? remove : chip).focus();
+      await pg.keyboard.press(action);
+    }
+    await checkQuery(pg, 'Guesthouse', 'Guesthouse', 9, 10);
+    await checkBookmarks(pg, 'Guesthouse', remaining, 1, 0);
+    await pg.keyboard.press('ArrowDown');
+    await pg.keyboard.press('Control+z');
+    await checkBookmarks(pg, 'Guesthouse', saved, 0, 1);
+    await pg.keyboard.press('Control+y');
+    await checkBookmarks(pg, 'Guesthouse', remaining, 1, 0);
+    await pg.keyboard.press('Control+z');
+    await checkBookmarks(pg, 'Guesthouse', saved, 0, 1);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: native Undo edits the field, document history keeps the new query', { skip: skip() }, async () => {
+  const pg = await searchPage();
+  await typeSearch(pg, 'Train');
+  await pg.click('#search-save');
+  await pg.keyboard.press('Control+z');
+  await checkQuery(pg, '', '');
+  await checkBookmarks(pg, '', ['Train'], 1, 0);
+  await pg.keyboard.type('Final');
+  await pg.keyboard.press('ArrowLeft');
+  await pg.evaluate(() => undo());
+  await checkQuery(pg, 'Final', '', 4);
+  await checkBookmarks(pg, 'Final', [], 0, 1);
+  await pg.evaluate(() => redo());
+  await checkQuery(pg, 'Final', '', 4);
+  await checkBookmarks(pg, 'Final', ['Train'], 1, 0);
+  await pg.evaluate(() => searchDeadline());
+  await checkQuery(pg, 'Final', 'Final', 4);
+  assert.deepEqual(await pg.evaluate(() => searchTrace.applied), ['Final']);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: empty star and missing removal preserve redo until a new save', { skip: skip() }, async () => {
+  const pg = await searchPage(['Final']);
+  await typeSearch(pg, 'Train');
+  await pg.click('#search-save');
+  await pg.evaluate(() => { window.oldChip = document.querySelector('#sh-saved-list .sh-chip:last-child'); });
+  await pg.keyboard.press('ArrowDown');
+  await pg.keyboard.press('Control+z');
+  await checkBookmarks(pg, 'Train', ['Final'], 0, 1);
+  await typeSearch(pg, '   ');
+  // Empty star is hidden. Replay activation and a stale delegated remove against the live list.
+  const generation = await pg.evaluate(() => {
+    const before = documentEdits.generation;
+    document.querySelector('#search-save').click();
+    document.querySelector('#sh-saved-list').append(oldChip);
+    return before;
+  });
+  await pg.click('#sh-saved-list [data-q="Train"] .sh-chip-x');
+  await pg.evaluate(() => oldChip.remove());
+  await checkBookmarks(pg, '   ', ['Final'], 0, 1);
+  assert.equal(await pg.evaluate(() => documentEdits.generation), generation);
+  await typeSearch(pg, 'Guesthouse');
+  await pg.click('#search-save');
+  await checkBookmarks(pg, 'Guesthouse', ['Final', 'Guesthouse'], 1, 0);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
+test('search actions: adoption retires pending input and stale chips even for a copied document', { skip: skip() }, async () => {
+  const pg = await searchPage(['Train', 'Final']);
+  await typeSearch(pg, 'Train');
+  await checkBookmarks(pg, 'Train', ['Train', 'Final'], 0, 0);
+  await pg.evaluate(() => {
+    window.oldChip = document.querySelector('#sh-saved-list .sh-chip');
+    const copy = fromOpml(toOpml(root));
+    copy.savedSearches = ['Train', 'Guesthouse'];
+    adoptDoc(copy);
+  });
+  await checkBookmarks(pg, '', ['Train', 'Guesthouse'], 0, 0);
+  await pg.evaluate(() => searchDeadline());
+  assert.deepEqual(await pg.evaluate(() => [searchQuery, searchTrace.applied.filter(Boolean)]), ['', []]);
+  await typeSearch(pg, 'Train');
+  await pg.evaluate(() => document.querySelector('#sh-saved-list').append(oldChip));
+  const stale = pg.locator('#sh-saved-list .sh-chip').last();
+  assert.equal(await stale.evaluate(el => el === window.oldChip), true);
+  await stale.locator('.sh-chip-x').click();
+  await pg.evaluate(() => oldChip.remove());
+  await checkBookmarks(pg, 'Train', ['Train', 'Guesthouse'], 0, 0);
+  await pg.locator('#sh-saved-list .sh-chip-x').first().click();
+  await checkBookmarks(pg, 'Train', ['Guesthouse'], 1, 0);
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
+});
+
 test('saved searches, folder hits and errors use the search panel without losing the remove target', { skip: skip() }, async () => {
   for (const width of [320, 390, 1280, 1366]) {
     const pg = width < 500 ? await touchPage() : await fresh();
