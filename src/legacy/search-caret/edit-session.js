@@ -1,5 +1,6 @@
 
 function enterEdit(content, node) {
+  content.caretDocument = caretDocument;
   chromeReturn = null; // editing a point supersedes any pending chrome-Escape return
   if (node.type === 'base') {
     if (content.dataset.editing) return;

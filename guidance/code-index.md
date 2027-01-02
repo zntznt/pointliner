@@ -1769,6 +1769,7 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 - `chromeReturn`
 - `caretFrame`
 - `cancelCaretFrame`
+- `caretDocument` — Snapshot undo rebuilds points, but only adoption starts a new caret session.
 - `forgetDocumentCaret`
 - `armChromeReturn`
 - `deferCaretFrame` — Chrome return and virtual-row navigation compete for one caret. A later
@@ -2076,9 +2077,9 @@ editing, `python3 tools/symbol-index.py --with-lines` prints source locations to
 
 - `slashMenu`
 - `slashState`
-- `isSlashMenuOpen` — Command list state excludes the grid and ignores the visible .on class — so in lean mode (where the panel never
+- `isSlashMenuOpen` — Lean commands own keys without a visible panel. The grid owns its own keys.
 - `insertSigilNeedsSpace` — "/" opens the point-level menu, "@" opens the inline-insert menu.
-- `_dismissedRun` — Node identity isolates documents. A fresh edit covering the sigil starts a new run,
+- `_dismissedRun` — A fresh edit covering the sigil starts a new run,
 - `continuesDismissedRun`
 - `checkSlash` — A button forces the menu even for a bare mid-text trigger.
 - `slashFooterHTML` — Footer content for the / and @ menus: a one-line description plus, when the

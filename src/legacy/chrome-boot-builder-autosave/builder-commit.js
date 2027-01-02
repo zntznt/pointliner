@@ -142,7 +142,7 @@ function builderReturnTypedText() {
   const at = run ? from + run : st.back == null ? null : builderSpliceOffset(node, st.back);
   const offset = at == null ? null : unfoldedPrefixLen(node, node.text.slice(0, at));
   _dismissedRun = typed && st.trigger
-    ? new WeakMap([[node, { offset: offset - run, trigger: st.trigger }]])
+    ? { document: st.content.caretDocument, id: node.id, offset: offset - run, trigger: st.trigger }
     : null;
   chromeReturn = { id: node.id, offset };
 }

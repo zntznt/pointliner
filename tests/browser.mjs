@@ -3775,6 +3775,29 @@ test('inline keyboard: same point ID in a new document does not inherit cancella
   await expectBuilder(pg, '@', 0, 2);
 });
 
+for (const history of ['snapshot', 'redo']) {
+  test('inline keyboard: continue a matching literal after ' + history, { skip: skip() }, async () => {
+    const pg = await inlineEditor('guided');
+    await cancelGuidedWord(pg, 'tabl');
+    if (history === 'snapshot') await inlineKey(pg, 'Enter');
+    await inlineKey(pg, 'Control+z');
+    if (history === 'redo') await inlineKey(pg, 'Control+Shift+z');
+    assert.deepEqual(await inlineCaret(pg), [0, '@tabl', 5, true]);
+    await inlineKey(pg, 'e');
+    assert.deepEqual(await inlineCaret(pg), [0, '@table', 6, true]);
+    assert.equal(await pg.evaluate(() => window.builderVisits), 1);
+  });
+}
+
+test('inline keyboard: a copied literal in a new document is not cancelled', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelGuidedWord(pg, 'tabl');
+  await adoptInlineCopy(pg, '@tabl');
+  await inlineKey(pg, 'End');
+  await inlineKey(pg, 'e');
+  await expectBuilder(pg, '@', 0, 2, 'table');
+});
+
 test('inline keyboard: snapshot undo returns to a literal word, not a trapped offset', { skip: skip() }, async () => {
   const pg = await inlineEditor('guided');
   await cancelGuidedWord(pg);

@@ -5,9 +5,7 @@
 
 const slashMenu = document.getElementById('slash-menu');
 let slashState = null;
-// Command list state excludes the grid and ignores the visible .on class — so in lean mode (where the panel never
-// renders / never gets .on) the keydown routing (arrows/Enter/Esc) still fires. The panel's own
-// visibility is a separate concern (positionSlashMenu adds .on only when not lean).
+// Lean commands own keys without a visible panel. The grid owns its own keys.
 function isSlashMenuOpen() { return slashState != null && !slashState.grid; }
 slashMenu.addEventListener('mousedown', e => e.preventDefault());
 
@@ -24,11 +22,12 @@ function insertSigilNeedsSpace(text, off) {
   return i > 0 && !/[\s}]/.test(t[i - 1]);
 }
 
-// Node identity isolates documents. A fresh edit covering the sigil starts a new run,
+// A fresh edit covering the sigil starts a new run,
 // even when the replacement text is identical. Redo alone inserts nothing.
 let _dismissedRun = null;
-function continuesDismissedRun(run, offset, trigger, force, inserted) {
-  return !!run && !force && run.offset === offset && run.trigger === trigger && !inserted;
+function continuesDismissedRun(run, session, id, offset, trigger, force, replaced) {
+  return !!run && !force && !replaced && run.document === session &&
+    run.id === id && run.offset === offset && run.trigger === trigger;
 }
 
 // A button forces the menu even for a bare mid-text trigger.
@@ -53,7 +52,7 @@ function checkSlash(content, nodeId, opts) {
   // Cancelled mid-word, it stays shut while that word is typed on; past it, or retyped, it opens again.
   const node = nodeById(nodeId);
   const replaced = (opts?.inserted?.length || 0) > rawQuery.length;
-  if (continuesDismissedRun(_dismissedRun?.get(node), slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
+  if (continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)) { hideSlashMenu(); return; }
   _dismissedRun = null;
   // Prose-mode carve-out: inside a PARAGRAPH the `/` block menu triggers only at the very
   // start of the text. Mid-prose, a typed "3 / 4" or a "/" on a fresh inner line would pop

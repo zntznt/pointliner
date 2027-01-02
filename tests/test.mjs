@@ -4985,10 +4985,12 @@ test('the keyboard and mouse routes to a checkbox now agree', () => {
 test('inline keyboard: only continuation of the cancelled trigger stays literal', () => {
   for (const trigger of ['/', '@']) {
     for (const offset of [0, 2, 19]) {
-      const run = { offset, trigger };
+      const session = Symbol(), run = { document: session, id: 'p', offset, trigger };
+      assert.equal(c.continuesDismissedRun(run, Symbol(), 'p', offset, trigger), false);
+      assert.equal(c.continuesDismissedRun(run, session, 'q', offset, trigger), false);
       for (const candidate of [null, run]) for (const pos of [offset, offset + 1])
         for (const key of ['/', '@']) for (const force of [false, true]) for (const inserted of [false, true]) {
-          assert.equal(c.continuesDismissedRun(candidate, pos, key, force, inserted),
+          assert.equal(c.continuesDismissedRun(candidate, session, 'p', pos, key, force, inserted),
             candidate === run && pos === offset && key === trigger && !force && !inserted);
         }
     }
@@ -4997,7 +4999,7 @@ test('inline keyboard: only continuation of the cancelled trigger stays literal'
 
 test('inline keyboard: grid and trigger handback use the active interaction', () => {
   assert.ok(fnBody(_src, 'hideSlashMenu').includes('if (state?.grid) return state.close();'));
-  assert.ok(fnBody(_src, 'checkSlash').includes('continuesDismissedRun(_dismissedRun?.get(node), slashOffset, trigger, opts?.force, replaced)'));
+  assert.ok(fnBody(_src, 'checkSlash').includes('continuesDismissedRun(_dismissedRun, content.caretDocument, nodeId, slashOffset, trigger, opts?.force, replaced)'));
 });
 
 test('undo/redo closes the inline pickers before render (no apply against a detached element)', () => {
@@ -31345,7 +31347,7 @@ test('#1835 ratchet: comment bytes in index.html may only fall', () => {
   const load = nonEmpty(inlineScripts(_src), 'inline JavaScript found in index.html')
     .map(s => commentLoad(s.code)).reduce((a, b) => ({ bytes: a.bytes + b.bytes, lines: a.lines + b.lines }));
   // Measured on origin/main when this landed. LOWER it when you prune; never raise it.
-  const MAX_COMMENT_BYTES = 1131383;
+  const MAX_COMMENT_BYTES = 1131210;
   assert.ok(load.bytes <= MAX_COMMENT_BYTES,
     `comment-only lines in index.html grew to ${load.bytes} bytes (${load.lines} lines), above the pinned ` +
     `${MAX_COMMENT_BYTES}. Prune issue-history narrative (who found what, which PR) from comments in the ` +
