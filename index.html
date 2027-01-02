@@ -2246,7 +2246,8 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 .builder-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
 #io-card [aria-invalid="true"]{border-color:var(--bad)}
 .io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
-.io-refusal-general{padding:0 16px 12px}
+.builder-pane .io-refusal{scroll-margin:64px 0 80px}/* the pane's own foot covers its bottom edge */
+.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 5px);margin:0;padding-top:5px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -18718,11 +18719,12 @@ function refuseDialogSave(input, why) {
     input.setAttribute('aria-errormessage', note.id);
     input.addEventListener('input', clearRefusal, true);
     input.focus();
+    note.scrollIntoView({ block: 'nearest' });   // focus alone may not move a field that already has it
   } else {
     const foot = ioCard.querySelector('.io-foot');
     ioCard.querySelector('.io-refusal-general')?.remove();
     note.classList.add('io-refusal-general');
-    if (foot) foot.before(note); else ioCard.appendChild(note);
+    if (foot) foot.prepend(note); else ioCard.appendChild(note);
   }
   return false;
 }
@@ -28701,10 +28703,10 @@ function openInsertDialog(opts) {
   }
   function submit() {
     if (!valid()) {
-      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks; opts.validate
-      // gives no reason, so only an empty required field can be named
-      const miss = opts.fields.find(f => f.required && !vals()[f.key]);
-      return refuseDialogSave(miss && inputs[miss.key], miss ? `Not saved. ${miss.label} is required.` : 'Not saved. Check the fields above.');
+      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks. It names an
+      // empty required field first, then the one opts.validate judges
+      const v = vals(), at = opts.fields.find(f => f.required && !v[f.key]) || opts.fields.find(f => f.key === opts.validationField);
+      return refuseDialogSave(at && inputs[at.key], at ? `Not saved. ${at.label} is ${v[at.key] ? 'not valid' : 'required'}.` : 'Not saved. Check the fields above.');
     }
     delete _insertDrafts[_draftKey];   // UXP-246: committed, so the kept draft has served its purpose
     opts.onSubmit(vals());
@@ -33980,6 +33982,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: !!(curFmt && curFmt.time),
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     validate: v => !!(v.expr && parseUncertain(v.expr, dlgVars)),
     onSubmit: v => {
       const rec = makeEstRoll(v.expr, dlgVars);
@@ -35109,6 +35112,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
     ],
     // Save accepts what typing {= …} promotes (makeBraceArtifact's scope: doc-wide vars + props), so a
     // formula ahead of its declaration saves and then reads "declared later", as the typed one does.
+    validationField: 'expr',
     validate: v => { const vars = saveScope(); return evalMath(expandAggExpr(v.expr, node, vars), vars) !== null; },
     onSubmit: v => {
       const vars = saveScope();

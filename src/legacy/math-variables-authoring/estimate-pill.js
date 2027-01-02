@@ -144,6 +144,7 @@ function openEstimateDialog({ title, submitLabel, expr = '', existing = null, no
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: !!(curFmt && curFmt.time),
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     validate: v => !!(v.expr && parseUncertain(v.expr, dlgVars)),
     onSubmit: v => {
       const rec = makeEstRoll(v.expr, dlgVars);

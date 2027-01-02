@@ -41782,7 +41782,10 @@ test('#1777 Edit variable lands on the value, and an Enter that cannot save says
   assert.match(fnBody(_src, 'openPropChip'), /openDueDateDialog\(chip\.dataset\.propsId, null, chip\.dataset\.propKey\)/, 'a date chip names its key');
   assert.match(fnBody(_src, 'openPropsDialog'), /const at = focusKey \? props\.findIndex\(p => p\.key\.trim\(\)\.toLowerCase\(\) === focusKey\) : -1;/, 'Properties finds the chip\'s row');
   assert.match(fnBody(_src, 'openDueDateDialog'), /const first = focusKey === 'start' \? startF : focusKey === REPEAT_KEY \? repeatF : dueF;/, 'Schedule lands on the chip\'s date');
-  assert.match(fnBody(_src, 'openInsertDialog'), /if \(!valid\(\)\) \{[^}]*return refuseDialogSave\(miss && inputs\[miss\.key\], miss \? `Not saved\. \$\{miss\.label\} is required\.` : 'Not saved\. Check the fields above\.'\);/,
+  const refusal = fnBody(_src, 'openInsertDialog');
+  assert.ok(refusal.includes("const v = vals(), at = opts.fields.find(f => f.required && !v[f.key]) || opts.fields.find(f => f.key === opts.validationField);"),
+    'an empty required field has priority over explicitly attributed validation');
+  assert.ok(refusal.includes("return refuseDialogSave(at && inputs[at.key], at ? `Not saved. ${at.label} is ${v[at.key] ? 'not valid' : 'required'}.` : 'Not saved. Check the fields above.');"),
     'the insert dialog sibling refuses out loud too');
 });
 

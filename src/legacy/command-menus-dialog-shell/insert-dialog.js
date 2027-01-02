@@ -201,10 +201,10 @@ function openInsertDialog(opts) {
   }
   function submit() {
     if (!valid()) {
-      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks; opts.validate
-      // gives no reason, so only an empty required field can be named
-      const miss = opts.fields.find(f => f.required && !vals()[f.key]);
-      return refuseDialogSave(miss && inputs[miss.key], miss ? `Not saved. ${miss.label} is required.` : 'Not saved. Check the fields above.');
+      // #1777: the disabled button is silent to a keyboard Enter, so the refusal speaks. It names an
+      // empty required field first, then the one opts.validate judges
+      const v = vals(), at = opts.fields.find(f => f.required && !v[f.key]) || opts.fields.find(f => f.key === opts.validationField);
+      return refuseDialogSave(at && inputs[at.key], at ? `Not saved. ${at.label} is ${v[at.key] ? 'not valid' : 'required'}.` : 'Not saved. Check the fields above.');
     }
     delete _insertDrafts[_draftKey];   // UXP-246: committed, so the kept draft has served its purpose
     opts.onSubmit(vals());

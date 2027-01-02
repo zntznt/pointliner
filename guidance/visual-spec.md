@@ -52,7 +52,7 @@ The `--ctl-*` pair arrives with the first PR that uses it.
 - Neutral controls hover at 6% `--fg`; menu rows and tiles at 10% accent; selected is 16% accent with accent ink. Hover is never louder than selected, and a resting state never borrows hover or focus styling.
 - On File color swatches, selection stays inside the disc (2px foreground border and 2px paper inset). Keyboard focus adds a 2px accent outline 2px outside it. Both remain visible together.
 - Dialog actions, command Insert and Capture show a press with a 2px inset edge in the label color. The button does not move. Disabled primary actions use muted ink on a transparent background with a neutral border, not a faded accent. Hover and press must leave them unchanged.
-- An invalid dialog field uses the error border and a nearby reason. Keep keyboard focus visible and clear the reason when the user corrects the field.
+- An invalid dialog field uses the error border and a nearby reason. Keep keyboard focus visible and clear the reason when the user corrects the field. A reason that fits no single field extends the sticky footer upward over its 16px gap: 12px error ink on a 16px line, divider above it, buttons unmoved.
 - Finished text: `--muted` plus the strike, no fade.
 - The row cursor shows after keyboard use, not after a mouse pick.
 

@@ -142,6 +142,7 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
     ],
     // Save accepts what typing {= …} promotes (makeBraceArtifact's scope: doc-wide vars + props), so a
     // formula ahead of its declaration saves and then reads "declared later", as the typed one does.
+    validationField: 'expr',
     validate: v => { const vars = saveScope(); return evalMath(expandAggExpr(v.expr, node, vars), vars) !== null; },
     onSubmit: v => {
       const vars = saveScope();
