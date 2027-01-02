@@ -18389,36 +18389,6 @@ test('#914 expandAggExpr — a ", document" / ", doc" widener reaches the whole 
   }
 });
 
-test('#2085 document evidence shares the reduction without changing check semantics', () => {
-  const doc = c.mkRoot(), row = c.mkNode('Expense'), leaf = c.mkNode('Report');
-  doc.children = [row, leaf]; c._context.__live = doc;
-  vm.runInContext('root = __live; resetDocCaches();', c._context);
-  try {
-    for (const expr of ['sum(cost, doc)', ' AVG(cost, DOCUMENT) ', 'min(cost, document)', 'max(cost, doc)']) {
-      for (const [val, present, numeric] of [[' ', 0, 0], ['pending', 1, 0], ['0', 1, 1], ['2 * 40', 1, 1]]) {
-        row.props = [{ key: 'Cost', val }];
-        const evidence = {};
-        assert.equal(c.expandAggExpr(expr, leaf, null, evidence), c.expandAggExpr(expr, leaf));
-        assert.deepEqual(evidence, { prop: 'cost', present, numeric }, expr + ': ' + val);
-      }
-    }
-    row.props = [];
-    for (const expr of ['min(cost, 2)', 'avg(cost, other)', 'count(cost, doc)', '1/0 + sum(cost, doc)',
-      'sum(cost)', 'max(cost, subtree)', 'sum("#trip", cost, document)']) {
-      const evidence = {};
-      c.expandAggExpr(expr, leaf, null, evidence);
-      assert.deepEqual(evidence, {}, expr);
-    }
-    assert.equal(c.firstEmptyRollup('sum(cost, doc) <= 100', leaf), null);
-    assert.equal(c.evalCheck(mkCheckNode('sum(cost, doc) <= 100'), {}), 'pass');
-    assert.equal(c.evalCheck(mkCheckNode('max(cost, document) <= 100'), {}), 'pass');
-    assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= 100'), {}), 'error');
-    assert.equal(c.firstEmptyRollup('sum(cost) <= 100', leaf), 'cost');
-  } finally {
-    vm.runInContext('root = mkRoot(); resetDocCaches();', c._context);
-  }
-});
-
 test('#1320 expandAggExpr — a BARE prop rollup takes the same ", document" widener the query rollups do', () => {
   // Two points carry a cost prop (10 and 5) at different depths, plus a childless leaf. A bare rollup on
   // the leaf sees nothing (subtree is empty); the doc widener must reach every cost in the document.
@@ -18578,6 +18548,37 @@ const mkCheckNode = (checkExpr, ownProps = {}, childCosts = []) => {
   }
   return p;
 };
+
+test('#2085 document evidence shares the reduction without changing check semantics', () => {
+  const doc = c.mkRoot(), row = c.mkNode('Expense'), leaf = c.mkNode('Report');
+  doc.children = [row, leaf]; c._context.__live = doc;
+  vm.runInContext('root = __live; resetDocCaches();', c._context);
+  try {
+    for (const expr of ['sum(cost, doc)', ' AVG(cost, DOCUMENT) ', 'min(cost, document)', 'max(cost, doc)']) {
+      for (const [val, present, numeric] of [[' ', 0, 0], ['pending', 1, 0], ['0', 1, 1], ['2 * 40', 1, 1]]) {
+        row.props = [{ key: 'Cost', val }];
+        const evidence = {};
+        assert.equal(c.expandAggExpr(expr, leaf, null, evidence), c.expandAggExpr(expr, leaf));
+        assert.deepEqual(evidence, { prop: 'cost', present, numeric }, expr + ': ' + val);
+      }
+    }
+    row.props = [];
+    for (const expr of ['min(cost, 2)', 'avg(cost, other)', 'count(cost, doc)', '1/0 + sum(cost, doc)',
+      'sum(cost)', 'max(cost, subtree)', 'sum("#trip", cost, document)']) {
+      const evidence = {};
+      c.expandAggExpr(expr, leaf, null, evidence);
+      assert.deepEqual(evidence, {}, expr);
+    }
+    assert.equal(c.firstEmptyRollup('sum(cost, doc) <= 100', leaf), null);
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost, doc) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('max(cost, document) <= 100'), {}), 'pass');
+    assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= 100'), {}), 'error');
+    assert.equal(c.firstEmptyRollup('sum(cost) <= 100', leaf), 'cost');
+  } finally {
+    vm.runInContext('root = mkRoot(); resetDocCaches();', c._context);
+  }
+});
+
 
 test('evalCheck: child-aggregation budget assertion passes / fails', () => {
   assert.equal(c.evalCheck(mkCheckNode('sum(cost) <= budget', { budget: 100 }, [30, 50]), {}), 'pass'); // 80 ≤ 100
