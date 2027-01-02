@@ -52,15 +52,16 @@ import { reduceResolvedAgg, reduceResolvedColumn } from '../../core/aggregation-
 function reduceAgg(fn, vals) {
   return reduceResolvedAgg(fn, vals, snappedSum);
 }
-function aggregateChildren(node, fn, prop, depth = 1) {
+function aggregateChildren(node, fn, prop, depth = 1, evidence = null) {
   // `depth` selects how deep the rollup reaches (UXP-159): 1 = direct children (the default),
   // 2 = plus grandchildren, Infinity = the whole subtree. The nodes are gathered by the
   // shared collectScoped so every rollup shares one "how deep" definition.
   const vals = [];
   for (const c of collectScoped(node || {}, depth)) {
-    const v = childPropNumber(c, prop);
+    const v = childPropNumber(c, prop, evidence);
     if (v !== null) vals.push(v);
   }
+  if (evidence) evidence.numeric = vals.length;
   return reduceAgg(fn, vals);
 }
 const _aggColReCache = new Map();   // 'base.col' -> compiled matcher; bounded by distinct totals in the doc

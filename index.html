@@ -4460,9 +4460,14 @@ function checkQuery(expr) {
   return null;
 }
 
-function expandAggExpr(expr, node, vars = null) {
+function expandAggExpr(expr, node, vars = null, diagnosis = null) {
   if (!expr) return expr;
   let e = foldAggCase(expr);
+  const whole = diagnosis && e.trim();
+  const documentArm = (term, fn, prop) => {
+    const evidence = term === whole && fn !== 'count' ? Object.assign(diagnosis, { prop, present: 0 }) : null;
+    return '(' + aggregateChildren(root, fn, prop, Infinity, evidence) + ')';
+  };
   // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
   // so the common bare-prop path pays nothing. Callers with a positional map pass it in.
   const varsMap = () => (vars ??= collectVars());
@@ -4546,7 +4551,7 @@ function expandAggExpr(expr, node, vars = null) {
         // widener word the query rollups above already take (count("q", document), sum("q", cost, document)).
         // P1: one scope word, one meaning across both rollup families.
         const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        if (sc === 'document' || sc === 'doc') return documentArm(m, fn, prop);
         const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
         if (depth === null) return m;   // bad scope → literal → #ERR downstream
         return '(' + aggregateChildren(node, fn, prop, depth) + ')';
@@ -4563,7 +4568,7 @@ function expandAggExpr(expr, node, vars = null) {
         if (prop.includes('.')) return dottedArm(m, fn, prop, scope);   // base.col column extremal
         // #1320: `document`/`doc` widens to the whole document, same as the sum/avg/count arm above (P1).
         const sc = scope && String(scope).toLowerCase();
-        if (sc === 'document' || sc === 'doc') return '(' + aggregateChildren(root, fn, prop, Infinity) + ')';
+        if (sc === 'document' || sc === 'doc') return documentArm(m, fn, prop);
         const depth = scope === undefined ? 1 : resolveScopeDepth(scope);
         if (depth === null) return m;
         return '(' + aggregateChildren(node, fn, prop, depth) + ')';
@@ -5770,10 +5775,11 @@ function rowPropVars(node) {
   }
   return vars;
 }
-function childPropNumber(child, prop) {
+function childPropNumber(child, prop, evidence = null) {
   const p = (child?.props || []).find(x => (x.key || '').trim().toLowerCase() === String(prop).trim().toLowerCase());
   if (!p) return null;
   const raw0 = String(p.val).trim();
+  if (evidence && raw0) evidence.present++;
   const n = propScalar(raw0);
   if (n !== null || !raw0) return n;
   return propExprValue(raw0, rowPropVars(child));   // #1317/#1656: else a formula value ("60 * 3.50", "gal * ppg") computes
@@ -6221,15 +6227,16 @@ function reduceResolvedColumn(fn, vars, re, snappedSum) {
 function reduceAgg(fn, vals) {
   return reduceResolvedAgg(fn, vals, snappedSum);
 }
-function aggregateChildren(node, fn, prop, depth = 1) {
+function aggregateChildren(node, fn, prop, depth = 1, evidence = null) {
   // `depth` selects how deep the rollup reaches (UXP-159): 1 = direct children (the default),
   // 2 = plus grandchildren, Infinity = the whole subtree. The nodes are gathered by the
   // shared collectScoped so every rollup shares one "how deep" definition.
   const vals = [];
   for (const c of collectScoped(node || {}, depth)) {
-    const v = childPropNumber(c, prop);
+    const v = childPropNumber(c, prop, evidence);
     if (v !== null) vals.push(v);
   }
+  if (evidence) evidence.numeric = vals.length;
   return reduceAgg(fn, vals);
 }
 const _aggColReCache = new Map();   // 'base.col' -> compiled matcher; bounded by distinct totals in the doc
