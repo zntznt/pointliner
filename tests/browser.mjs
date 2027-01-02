@@ -1034,8 +1034,8 @@ async function searchPage(saved = []) {
       for (const [key, run] of [...timers]) if (timers.delete(key)) run();
     };
     const log = window.searchTrace = { applied: [], counts: [], walks: 0 };
-    const parse = parseSearchQuery, say = announce, count = searchMatchCounts;
-    parseSearchQuery = q => { log.applied.push(q); return parse(q); };
+    const problems = renderSearchProblems, say = announce, count = searchMatchCounts;
+    renderSearchProblems = terms => { log.applied.push(searchQuery); return problems(terms); };
     announce = msg => { if (/matching points?/.test(msg)) log.counts.push(msg); return say(msg); };
     searchMatchCounts = vp => { log.walks++; return count(vp); };
     window.pendingSearch = () => timers.size;

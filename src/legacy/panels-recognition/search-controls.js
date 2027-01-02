@@ -48,18 +48,25 @@ function searchEmptySay(query, inDoc, zoomed, inNote, touch) {
 
 let searchDebounce = null;
 
-// Apply a search query and re-render. Heavy keystroke-driven searches go
-// through the debounced input handler; direct actions (clear, Esc, hashtag)
-// call this immediately.
-function applySearch(q) {
+function cancelPendingSearch() {
   clearTimeout(searchDebounce);
+  searchDebounce = null;
+}
+
+function applySearch(q, pendingOnly = false) {
+  const pending = searchDebounce !== null;
+  cancelPendingSearch();
+  if (pendingOnly) {
+    const settled = q === searchQuery;
+    if (settled || !pending) return settled;
+  }
   searchQuery = q;
   searchQueryLC = q.toLowerCase();
   searchTerms = parseSearchQuery(q);
   document.getElementById('search-clear').classList.toggle('on', !!q);
   syncSearchSave();
   render();
-  renderWorkspaceSearchResults(searchQuery);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
+  renderWorkspaceSearchResults(q);   // WS-2: refresh cross-doc results (covers typing, clear, programmatic)
   const problems = renderSearchProblems(searchTerms);
   if (searchQueryLC && searchTerms.length) {       // P3: a filter that repaints without moving focus announces (UXP-88)
     const vp = zoomRoot.id ? nodeById(zoomRoot.id) : root;
@@ -72,6 +79,7 @@ function applySearch(q) {
     // swallows the first. The reason leads — "0 matching points" is the misleading half.
     announce(problems.length ? problems[0].message + ' ' + count : count);
   }
+  return true;
 }
 
 // The #sh-invalid island: the search box's rendering of searchTermProblems. Returns the problems
@@ -106,8 +114,8 @@ document.getElementById('search-box').addEventListener('input', function() {
   // toggle the clear affordance instantly for responsiveness; defer the walk
   document.getElementById('search-clear').classList.toggle('on', !!q);
   syncSearchSave();
-  clearTimeout(searchDebounce);
-  searchDebounce = setTimeout(() => applySearch(q), 140);
+  cancelPendingSearch();
+  searchDebounce = setTimeout(() => applySearch(q, true), 140);
 });
 // The same caret-safe pattern as the save star and the saved chips (#588). Swallow mousedown so
 // clicking ✕ never blurs the box, and refocus the box after clearing — otherwise clearing removes
@@ -382,6 +390,7 @@ function chipAriaLabel(label) {
       // @ Query dialog's chips (insertAndSelect), so `#tag` behaves one way on both
       // surfaces. Deliberately no applySearch: the pasted string is metasyntax, and answering it
       // means blanking the outline over a placeholder the user has not filled in yet.
+      cancelPendingSearch();
       sb.focus();
       sb.setSelectionRange(head.length + t.start, head.length + t.end);
       announce(chipTemplateSay(tok));
@@ -441,11 +450,11 @@ document.getElementById('search-box').addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     leaveSearch();
   } else if (e.key === 'ArrowDown') {
-    // step from the search field into the outline: first match while filtering,
-    // else the first displayed point
     e.preventDefault();
-    const row = flatRows.find(r => r.highlight) ?? flatRows.find(r => !r.searchCtx);
-    if (row) focusNode(row.node.id);
+    const q = e.currentTarget.value.trim();
+    if (!applySearch(q, true)) return; // An unfilled example template isn't a filter.
+    const row = q ? flatRows.find(r => r.highlight) : flatRows[0];
+    if (row) focusNode(row.node.id, { mountNow: true });
   }
 });
 
