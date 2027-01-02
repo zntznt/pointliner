@@ -17,3 +17,10 @@ E. Verify both original failures with standing mutants on the final build. Requi
 ## Boundaries
 
 Keep the single offline HTML, existing search grammar, ranking, shortcuts and persistence format. No workspace indexing changes, unrelated overlay fixes or global keyboard rewrite. This does not close #1836.
+
+## Boundary cases
+
+- Cancel pending work even for whitespace or an edit back to the applied query. A timer handle alone does not prove work is pending. Clear, Escape, chip activation and adoption retire older requests. Check inherited tags, folder-only hits and offscreen matches. Respect existing non-text view behavior.
+- Removal is idempotent, not a toggle. Ignore missing or stale chip actions before touching history. A removed chip returns focus to the field. Preserve redo on no-op and invalidate it on a new change.
+- Verify chips and star immediately after document undo, redo and adoption, before any refocus that might rebuild the controls. Refresh without applying a filter or stealing focus. Verify real document Undo separately from native field editing.
+- Use shared fixtures, seeded pure tests where appropriate, wiring guards and mutations for timer consumption, history and restored controls. Include UX conformance and report any native-device gaps.

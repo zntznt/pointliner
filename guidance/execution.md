@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Search actions · PR #2090](execution/search-actions.md), #2089.
+
 - [Inline keyboard ownership · PR #2088](execution/inline-keyboard.md), #2087.
 
 - [Calculation repair · PR #2086](execution/calculation-repair.md), #2085.
