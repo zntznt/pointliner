@@ -2281,7 +2281,7 @@ test('#1658 doorWritesShow: the document root is never written by a door', () =>
   assert.match(fnBody(_src, 'renderViewDoors'), /maybeAddRowAffordance\(host, bar, \{ noWrite: !doorWritesShow\(host\) \}\)/);
   const aff = fnBody(_src, 'maybeAddRowAffordance');
   assert.match(aff, /const writes = fn => opts\.noWrite \? \(\) => flashHint\('The top of a document/, 'a refusal says why (P4)');
-  assert.equal((aff.match(/', writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
+  assert.equal((aff.match(/',\s+writes\(\(\) =>/g) || []).length, 4, 'both + Total doors, + Check and + Variance all go through writes()');
   assert.ok(!/mkAff\('\+ Add'[^\n]*writes\(/.test(aff), '+ Add still adds at the top level');
 });
 
@@ -17461,7 +17461,7 @@ test('word count: cores + front door wired (src pins)', () => {
 });
 
 test('subtree aggregation: render + export + front-door wiring (src pins)', () => {
-  assert.ok(_src.includes('expandAggExpr(evalSrc, cookieNode, vmap)') && _src.includes('const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;'), 'renderMathPill live-aggregation wiring missing (PR D: the positional vmap feeds base.col column totals; a gen pill evaluates its frozen roll)');
+  assert.ok(_src.includes('expandAggExpr(evalSrc, cookieNode, vmap, docInputs)') && _src.includes('const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;'), 'renderMathPill live-aggregation wiring missing (PR D: the positional vmap feeds base.col column totals; a gen pill evaluates its frozen roll)');
   assert.ok(_src.includes('expandAggExpr(m.gen ? (m.rolled || m.expr) : m.expr, node, scope)'), 'flattenArtifacts export aggregation wiring missing (#1657: the pill scope, and a gen pill its frozen roll)');
   assert.ok(_src.includes("id:'rollups'") && _src.includes("syn:'{= sum(cost)}'"), 'GUIDE rollups entry or sum example missing');
   assert.ok(_src.includes('sum|avg|count|min|max'), 'expandAggExpr min/max regex extension missing');

@@ -221,10 +221,11 @@ function editMath(node, key) {
   const m = node?.math?.find(x => x.key === key);
   if (!m) return;
   const empty = firstEmptyRollup(m.expr, node, { extrema: true });
+  const docTip = document.querySelector(`.math-roll[data-doc-inputs][data-key="${CSS.escape(key)}"]`)?.dataset.recipe;
   openMathDialog({
     title: 'Edit expression',
     // The pill's own reason, for whoever clicked it to find out: hover is not there on touch.
-    lede: empty ? totalBesideTip(m.expr, node, empty, parentOf(node.id)) || emptyRollupTip(m.expr, node, empty) : '',
+    lede: empty ? totalBesideTip(m.expr, node, empty, parentOf(node.id)) || emptyRollupTip(m.expr, node, empty) : docTip || '',
     submitLabel: 'Save',
     expr: m.expr, existing: key, node, bare: !!m.bare, fmt: m.fmt || null,
     onResult: roll => {

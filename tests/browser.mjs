@@ -2359,51 +2359,53 @@ async function seedCalculation(pg, expressions, list = false) {
   assert.equal(await pg.locator('.node-row .math-roll').count(), expressions.length);
 }
 
-for (const [op, expected] of [['avg', 110], ['min', 80], ['max', 140], ['sum', 220]]) {
-  test(`#2085 repair fills cost for ${op} without adding a total`, { skip: skip() }, async () => {
-    const pg = await fresh(), expr = op + '(cost)';
-    await seedCalculation(pg, [expr], true);
-    const door = pg.locator('.node-row .addrow-affordance'), field = pg.locator('#io-fld-key');
-    const state = () => pg.evaluate(() => {
-      const n = root.children[0];
-      return { text: n.text, math: n.math.map(m => [m.key, m.expr, m.fmt]), ids: n.children.map(c => c.id),
-        lines: n.children.map(c => c.text), props: n.children.map(c => (c.props || []).map(p => [p.key, p.val])),
-        steps: undoStack.length, redo: redoStack.length };
-    });
-    const before = await state();
-    assert.deepEqual(before.lines, ['Train 80', 'Guesthouse 140']);
-    assert.deepEqual(before.math.map(m => m[1]), [expr]);
-    await door.click(); await field.press('Escape'); await settle(pg);
-    assert.equal(await field.isVisible(), false);
-    assert.deepEqual(await state(), before);
-    await door.press('Enter');
-    assert.equal(await field.inputValue(), 'cost');
-    assert.match(await door.innerText(), /cost/i);
-    assert.doesNotMatch(await door.innerText(), /total/i);
-    await field.press('Enter'); await settle(pg);
-    const done = await state();
-    assert.deepEqual({ ...done, lines: done.lines.map(s => s.trim()) },
-      { ...before, lines: ['Train', 'Guesthouse'], props: [[['cost', '80']], [['cost', '140']]], steps: 1 });
-    const result = () => pg.locator('.node-row .math-result').allTextContents();
-    assert.deepEqual(await result(), [expected.toFixed(2)]);
-    await pg.evaluate(() => undo()); await settle(pg);
-    assert.deepEqual(await state(), { ...before, redo: 1 });
-    await pg.evaluate(() => redo()); await settle(pg);
-    assert.deepEqual(await state(), done);
-    assert.deepEqual(await result(), [expected.toFixed(2)]);
-    await pg.evaluate(() => { adoptDoc(fromOpml(toOpml(root))); zoomRoot.home(); render(); });
-    await settle(pg);
-    assert.deepEqual((await state()).math, before.math);
-    assert.deepEqual(await result(), [expected.toFixed(2)]);
-    if (op === 'avg') {
-      await pg.evaluate(() => { setProp(root.children[0].children[1], 'cost', '160'); markDirty(); render(); });
-      await settle(pg);
-      assert.deepEqual(await result(), ['120.00']);
-    }
-    assert.deepEqual(pageErrors, []);
-    await pg.close();
+async function checkRepair(op, expected) {
+  const pg = await fresh(), expr = op + '(cost)';
+  await seedCalculation(pg, [expr], true);
+  const door = pg.locator('.node-row .addrow-affordance'), field = pg.locator('#io-fld-key');
+  const state = () => pg.evaluate(() => {
+    const n = root.children[0];
+    return { text: n.text, math: n.math.map(m => [m.key, m.expr, m.fmt]), ids: n.children.map(c => c.id),
+      lines: n.children.map(c => c.text), props: n.children.map(c => (c.props || []).map(p => [p.key, p.val])),
+      steps: undoStack.length, redo: redoStack.length };
   });
+  const before = await state();
+  assert.deepEqual(before.lines, ['Train 80', 'Guesthouse 140']);
+  assert.deepEqual(before.math.map(m => m[1]), [expr]);
+  await door.click(); await field.press('Escape'); await settle(pg);
+  assert.equal(await field.isVisible(), false);
+  assert.deepEqual(await state(), before);
+  await door.press('Enter');
+  assert.equal(await field.inputValue(), 'cost');
+  assert.match(await door.innerText(), /cost/i);
+  assert.doesNotMatch(await door.innerText(), /total/i);
+  await field.press('Enter'); await settle(pg);
+  const done = await state();
+  assert.deepEqual({ ...done, lines: done.lines.map(s => s.trim()) },
+    { ...before, lines: ['Train', 'Guesthouse'], props: [[['cost', '80']], [['cost', '140']]], steps: 1 });
+  const result = () => pg.locator('.node-row .math-result').allTextContents();
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  await pg.evaluate(() => undo()); await settle(pg);
+  assert.deepEqual(await state(), { ...before, redo: 1 });
+  await pg.evaluate(() => redo()); await settle(pg);
+  assert.deepEqual(await state(), done);
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  await pg.evaluate(() => { adoptDoc(fromOpml(toOpml(root))); zoomRoot.home(); render(); });
+  await settle(pg);
+  assert.deepEqual((await state()).math, before.math);
+  assert.deepEqual(await result(), [expected.toFixed(2)]);
+  if (op === 'avg') {
+    await pg.evaluate(() => { setProp(root.children[0].children[1], 'cost', '160'); markDirty(); render(); });
+    await settle(pg);
+    assert.deepEqual(await result(), ['120.00']);
+  }
+  assert.deepEqual(pageErrors, []);
+  await pg.close();
 }
+test('#2085 repair fills cost for avg without adding a total', { skip: skip() }, () => checkRepair('avg', 110));
+test('#2085 repair fills cost for min without adding a total', { skip: skip() }, () => checkRepair('min', 80));
+test('#2085 repair fills cost for max without adding a total', { skip: skip() }, () => checkRepair('max', 140));
+test('#2085 repair fills cost for sum without adding a total', { skip: skip() }, () => checkRepair('sum', 220));
 
 test('#2085 one repair serves two calculations asking for cost', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -2415,7 +2417,7 @@ test('#2085 one repair serves two calculations asking for cost', { skip: skip() 
   await pg.close();
 });
 
-for (const scope of ['doc', 'document']) {
+async function checkDocumentInputs(scope, unreadable) {
   const expressions = ['sum', 'avg', 'min', 'max'].map(op => `${op}(cost, ${scope})`);
   const read = async (pg, values) => {
     await pg.evaluate(values => {
@@ -2428,8 +2430,19 @@ for (const scope of ['doc', 'document']) {
       title: e.title, aria: e.getAttribute('aria-label'),
     })));
   };
-  test(`#2085 ${scope} distinguishes absence, measured zero, 80 and division by zero`, { skip: skip() }, async () => {
-    const pg = await fresh();
+  const pg = await fresh();
+  if (unreadable) {
+    await seedCalculation(pg, expressions);
+    for (const valid of ['', '80']) {
+      const pills = await read(pg, ['unknown', valid]);
+      assert.equal(pills.length, 4);
+      for (const p of pills) {
+        assert.match(p.title, /not a number|non.?numeric|unreadable|could not|can.t read|not numeric|not counted|not a plain number/i);
+        assert.doesNotMatch(p.aria, /nothing matched|divide by zero/i);
+        if (valid) assert.deepEqual([p.empty, p.error, p.result], [false, false, valid]);
+      }
+    }
+  } else {
     await seedCalculation(pg, [...expressions, '1/0']);
     for (const value of ['', '0', '80', '']) {
       const pills = await read(pg, [value]);
@@ -2448,26 +2461,13 @@ for (const scope of ['doc', 'document']) {
         }
       }
     }
-    assert.deepEqual(pageErrors, []);
-    await pg.close();
-  });
-
-  test(`#2085 ${scope} reports unreadable cost even alongside a valid value`, { skip: skip() }, async () => {
-    const pg = await fresh();
-    await seedCalculation(pg, expressions);
-    for (const valid of ['', '80']) {
-      const pills = await read(pg, ['unknown', valid]);
-      assert.equal(pills.length, 4);
-      for (const p of pills) {
-        assert.match(p.title, /not a number|non.?numeric|unreadable|could not|can.t read|not numeric|not counted|not a plain number/i);
-        assert.doesNotMatch(p.aria, /nothing matched|divide by zero/i);
-        if (valid) assert.deepEqual([p.empty, p.error, p.result], [false, false, valid]);
-      }
-    }
-    assert.deepEqual(pageErrors, []);
-    await pg.close();
-  });
+  }
+  assert.deepEqual(pageErrors, []);
 }
+test('#2085 doc distinguishes absence, measured zero, 80 and division by zero', { skip: skip() }, () => checkDocumentInputs('doc', false));
+test('#2085 doc reports unreadable cost even alongside a valid value', { skip: skip() }, () => checkDocumentInputs('doc', true));
+test('#2085 document distinguishes absence, measured zero, 80 and division by zero', { skip: skip() }, () => checkDocumentInputs('document', false));
+test('#2085 document reports unreadable cost even alongside a valid value', { skip: skip() }, () => checkDocumentInputs('document', true));
 
 // On paper a total goes at the end of its list; here a roll-up reads what is below it. Three of six people in one
 // study wrote it there and were told "nothing matched". This follows what the app says instead, click by click.

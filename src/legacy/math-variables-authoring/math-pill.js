@@ -79,7 +79,8 @@ function renderMathPill(key, m, opts = {}) {
   // re-render is stable and only a click re-rolls. Props/vars in the frozen form stay live (only the die
   // was substituted). A gen pill with no frozen form (corrupt/old) falls back to m.expr → a loud #ERR.
   const evalSrc = m.gen ? (m.rolled || m.expr) : m.expr;
-  const expr = expandAggExpr(evalSrc, cookieNode, vmap);   // vmap: base.col column totals read the positional map
+  const docInputs = {};
+  const expr = expandAggExpr(evalSrc, cookieNode, vmap, docInputs);   // vmap: base.col column totals read the positional map
   const scope = resolveNodeScope(cookieNode, ancestorsOf(cookieNode), vmap);
   const fresh = evalMath(expr, scope);          // positional: vars visible at this node, own props on top
   if (fresh === null) {
@@ -124,6 +125,29 @@ function renderMathPill(key, m, opts = {}) {
   const queryTip = [...m.expr.matchAll(/"([^"]*)"/g)]
     .flatMap(q => searchTermProblems(parseSearchQuery(q[1]), { states: [...knownStates()] }))
     .map(p => ' ' + p.message).join('');
+  const renderCue = (tip, mark, value, spoken, doc = false) => {
+    const safeTip = escQ(tip);
+    const cls = doc && docInputs.present ? 'math-partial' : 'math-empty';
+    return `<span class="math-roll ${cls}" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${safeTip}" data-recipe="${safeTip}"${doc ? ' data-doc-inputs' : ''}`
+      + ` aria-label="Math ${escQ(m.expr)}: ${escQ(spoken)}. ${safeTip}">`
+      + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
+      + `<span class="math-expr">${escHtml(m.expr)}</span>`
+      + `<span class="math-eq">=</span>`
+      + `<span class="math-result">${escHtml(value)}</span>`
+      + `<span class="math-empty-mark" aria-hidden="true">${escHtml(mark)}</span>`
+      + explain + pencil + '</span>';
+  };
+  if (docInputs.prop && (!docInputs.numeric || docInputs.present > docInputs.numeric)) {
+    const { prop, present, numeric } = docInputs;
+    const skipped = present - numeric, one = skipped === 1;
+    const tip = !present
+      ? `No point in this document has a ${prop} value. Give a point a ${prop}, like {prop ${prop}: 1200}, or check the property name.`
+      : `${skipped} point${one ? '' : 's'} in this document ${one ? 'has' : 'have'} a ${prop} that is not a number, so `
+        + (numeric ? `${one ? 'it is' : 'they are'} left out.` : 'there is nothing to calculate yet.')
+        + ` Check ${prop} and enter a number, like {prop ${prop}: 1200}.`;
+    const mark = !present ? `no ${prop} in document` : numeric ? `${skipped} not counted` : `no readable ${prop}`;
+    return renderCue(tip, mark, numeric ? dispVal : '—', numeric ? ariaVal + ', ' + mark : mark, true);
+  }
   // #557: a sum/avg that matched no property renders 0, indistinguishable from a real computed 0.
   // Surface it as a muted "nothing matched" state with the prop name. Display-only:
   // the computed value is unchanged; count() (honest 0) and min/max (±∞) are excluded by the core.
@@ -132,16 +156,7 @@ function renderMathPill(key, m, opts = {}) {
   if (emptyProp) {
     const beside = totalBesideTip(m.expr, cookieNode, emptyProp, cookieNode && parentOf(cookieNode.id));
     const tip = (beside || emptyRollupTip(m.expr, cookieNode, emptyProp)) + folderTip;
-    return `<span class="math-roll math-empty" data-key="${escQ(key)}" contenteditable="false" tabindex="-1" title="${escQ(tip)}" data-recipe="${escQ(tip)}"`
-      + ` aria-label="Math ${escQ(m.expr)}: nothing matched. ${escQ(tip)}">`
-      + `<span class="math-ico"><i class="fa-solid fa-calculator"></i></span>`
-      + `<span class="math-expr">${escHtml(m.expr)}</span>`
-      + `<span class="math-eq">=</span>`
-      + `<span class="math-result">${escHtml(display)}</span>`
-      + `<span class="math-empty-mark" aria-hidden="true">${beside ? `no ${escHtml(emptyProp)} below` : 'nothing matched'}</span>`
-      + explain
-      + pencil
-      + `</span>`;
+    return renderCue(tip, beside ? `no ${emptyProp} below` : 'nothing matched', display, 'nothing matched');
   }
   // A finite expression that evaluated to ±Infinity is a divide-by-zero (n/0): evalMath returns it as a
   // "valid" number, but ∞ tells the user nothing to DO (the same argument #1171 makes for an empty min/max

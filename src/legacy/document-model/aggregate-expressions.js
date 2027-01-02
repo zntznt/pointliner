@@ -22,7 +22,8 @@ function expandAggExpr(expr, node, vars = null, diagnosis = null) {
   let e = foldAggCase(expr);
   const whole = diagnosis && e.trim();
   const documentArm = (term, fn, prop) => {
-    const evidence = term === whole && fn !== 'count' ? Object.assign(diagnosis, { prop, present: 0 }) : null;
+    const evidence = term === whole && fn !== 'count' ? diagnosis : null;
+    if (evidence) { evidence.prop = prop; evidence.present = 0; }
     return '(' + aggregateChildren(root, fn, prop, Infinity, evidence) + ')';
   };
   // Lazy vars: only resolved when a dotted (variable-base column) prop is actually seen,
