@@ -3571,6 +3571,257 @@ test('#1464 Escape from a command form returns to the builder, not behind it', {
   assert.match(out.active, /node-content/, 'and the caret is back in the point');
 });
 
+async function inlineEditor(tier, at = '|', type = 'ul') {
+  const pg = await fresh();
+  await pg.evaluate(([tier, at, type]) => {
+    document.activeElement.blur();
+    setVerbosity(tier);
+    const n = mkNode(at.replace('|', ''), type);
+    root.children = [n, mkNode('Other')];
+    buildIndex(root, null); markDirty(); render();
+    undoStack.length = redoStack.length = 0;
+    focusNodeAtOffset(n.id, at.indexOf('|'));
+    window.builderVisits = 0;
+    document.addEventListener('focusin', e => {
+      if (e.target.matches('.builder-search')) window.builderVisits++;
+    });
+  }, [tier, at, type]);
+  await settle(pg);
+  return pg;
+}
+
+async function inlineKey(pg, key) {
+  await pg.keyboard.press(key);
+  await settle(pg);
+}
+
+const inlineCaret = pg => pg.evaluate(() => {
+  const e = document.activeElement;
+  if (!e.matches('.node-content[data-editing]')) return e.className;
+  return [root.children.findIndex(n => n.id === e.dataset.id), editableText(e),
+    getCaretOffset(e), getSelection().isCollapsed];
+});
+const inlineHistory = pg => pg.evaluate(() => [root.children.map(n => n.text), undoStack.length, redoStack.length]);
+const inlineGrid = pg => pg.evaluate(() => [
+  isSizePickerOpen(), slashMenu.classList.contains('sp-mode'),
+  document.querySelector('#size-picker .sp-cell')?.getClientRects().length > 0,
+]);
+
+async function tableGrid(pg) {
+  await pg.keyboard.type('@table');
+  await settle(pg);
+  assert.equal(await pg.locator('#slash-menu .cmd-item[aria-selected=true]:visible').count(), 1);
+  assert.equal(await pg.evaluate(() => slashState.matches[slashState.activeIdx].id), 'table');
+  await inlineKey(pg, 'Enter');
+  assert.deepEqual(await inlineGrid(pg), [true, true, true]);
+  assert.equal(await pg.locator('#size-picker .sp-label').innerText(), '3 × 3');
+}
+
+async function gridExit(pg, index, text, offset) {
+  // Drive both keys even on the broken build: a hidden grid ate x AND confirmed on Enter.
+  const grid = await inlineGrid(pg), caret = await inlineCaret(pg);
+  await inlineKey(pg, 'x');
+  const typed = await inlineCaret(pg);
+  await inlineKey(pg, 'Enter');
+  const rows = ['Buy now', 'Other'];
+  rows.splice(index, 1, text.slice(0, offset) + 'x', text.slice(offset));
+  assert.deepEqual({ grid, caret, typed, after: await inlineHistory(pg) }, {
+    grid: [false, false, false], caret: [index, text, offset, true],
+    typed: [index, text.slice(0, offset) + 'x' + text.slice(offset), offset + 1, true],
+    after: [rows, 2, 0],
+  });
+}
+
+async function cancelDate(pg, query = 'date') {
+  await pg.keyboard.type('@');
+  await waitFn(pg, () => document.activeElement.matches('.builder-search'));
+  await pg.keyboard.type(query);
+  await inlineKey(pg, 'Escape');
+  assert.deepEqual(await inlineCaret(pg), [0, '@' + query, query.length + 1, true]);
+  assert.deepEqual(await inlineHistory(pg), [['@' + query, 'Other'], 1, 0]);
+}
+
+async function expectBuilder(pg, trigger, offset, visits, query = '') {
+  await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => [
+    ioBack.classList.contains('on'), document.activeElement.matches('.builder-search'),
+    builderState?.nodeId === root.children[0].id, builderState?.trigger, builderState?.offset,
+    document.activeElement.value, window.builderVisits,
+  ]), [true, true, true, trigger, offset, query, visits]);
+}
+
+test('inline keyboard: Home retires the table grid before typing and Enter', { skip: skip() }, async () => {
+  const pg = await inlineEditor('standard', 'Buy |now');
+  await tableGrid(pg);
+  await inlineKey(pg, 'Home');
+  await gridExit(pg, 0, 'Buy now', 0);
+});
+
+test('inline keyboard: undo cancelled @date then retype @ at the same offset', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg);
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineHistory(pg), [['', 'Other'], 0, 1]);
+  assert.deepEqual(await inlineCaret(pg), [0, '', 0, true]);
+  await pg.keyboard.type('@');
+  await expectBuilder(pg, '@', 0, 2);
+});
+
+async function adoptInlineCopy(pg, text) {
+  const ids = await pg.evaluate(text => {
+    const old = ensureDocId(root), id = root.children[0].id;
+    const copy = mkRoot();
+    copy.children = [Object.assign(mkNode(text), { id }), mkNode('Other')];
+    ensureDocId(copy);
+    adoptDoc(copy);
+    focusNodeAtOffset(id, 0);
+    return [old, root.docId, id, root.children[0].id];
+  }, text);
+  await settle(pg);
+  assert.notEqual(ids[0], ids[1]);
+  assert.equal(ids[2], ids[3]);
+  assert.deepEqual(await inlineHistory(pg), [[text, 'Other'], 0, 0]);
+}
+
+for (const exit of ['End', 'Escape', 'same-point click', 'focus transfer', 'document switch']) {
+  test(`inline keyboard: ${exit} retires the table grid`, { skip: skip() }, async () => {
+    const pg = await inlineEditor('standard', 'Buy |now');
+    await tableGrid(pg);
+    const other = exit === 'focus transfer';
+    if (exit === 'document switch') await adoptInlineCopy(pg, 'New');
+    else if (other || exit === 'same-point click') {
+      const box = await pg.locator('#outline .node-content[data-id]').nth(other ? 1 : 0).boundingBox();
+      await pg.mouse.click(box.x + 1, box.y + box.height / 2);
+      await settle(pg);
+    } else await inlineKey(pg, exit);
+    await gridExit(pg, other ? 1 : 0, other ? 'Other' : exit === 'document switch' ? 'New' : 'Buy now',
+      exit === 'End' ? 7 : exit === 'Escape' ? 4 : 0);
+  });
+}
+
+for (const confirm of ['Enter', 'Tab', 'pointer']) {
+  test(`inline keyboard: visible grid sizes and confirms once by ${confirm}`, { skip: skip() }, async () => {
+    const pg = await inlineEditor('standard');
+    await tableGrid(pg);
+    if (confirm === 'pointer') {
+      const box = await pg.locator('#size-picker .sp-cell').nth(10).boundingBox();
+      await pg.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await settle(pg);
+    } else {
+      for (const [key, size] of [['ArrowRight', '3 × 4'], ['ArrowDown', '4 × 4'],
+        ['ArrowLeft', '4 × 3'], ['ArrowUp', '3 × 3'], ['ArrowUp', '2 × 3']]) {
+        await inlineKey(pg, key);
+        assert.equal(await pg.locator('#size-picker .sp-label').innerText(), size);
+      }
+      await inlineKey(pg, confirm);
+    }
+    const table = await pg.evaluate(() => starterTableText(2, 3));
+    assert.deepEqual(await inlineGrid(pg), [false, false, false]);
+    assert.deepEqual(await inlineHistory(pg), [[table, 'Other'], 1, 0]);
+    await inlineKey(pg, 'Control+z');
+    assert.deepEqual(await inlineHistory(pg), [['', 'Other'], 0, 1]);
+    await inlineKey(pg, 'Control+Shift+z');
+    assert.deepEqual(await inlineHistory(pg), [[table, 'Other'], 1, 0]);
+  });
+}
+
+test('inline keyboard: grid delegates Undo and releases the shared menu', { skip: skip() }, async () => {
+  const pg = await inlineEditor('standard');
+  await pg.keyboard.type('Before');
+  await inlineKey(pg, 'Enter');
+  await tableGrid(pg);
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineGrid(pg), [false, false, false]);
+  assert.deepEqual(await inlineHistory(pg), [['Before', 'Other'], 1, 1]);
+  await pg.keyboard.type(' /todo');
+  await settle(pg);
+  assert.equal(await pg.locator('#slash-menu .cmd-item[aria-selected=true]:visible').count(), 1);
+  await inlineKey(pg, 'Escape');
+  await pg.keyboard.type(' [[Oth');
+  await settle(pg);
+  assert.equal(await pg.locator('#lp-menu .lp-item:not(.lp-create):visible').count(), 1);
+});
+
+test('inline keyboard: redo restores literal text, continuation undoes separately', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg);
+  await inlineKey(pg, 'Control+z');
+  await inlineKey(pg, 'Control+Shift+z');
+  assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 0]);
+  assert.deepEqual(await inlineCaret(pg), [0, '@date', 5, true]);
+  assert.equal(await pg.evaluate(() => window.builderVisits), 1);
+  await inlineKey(pg, 's');
+  assert.deepEqual(await inlineCaret(pg), [0, '@dates', 6, true]);
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 1]);
+});
+
+for (const replacement of ['@', '/', '@date']) {
+  test(`inline keyboard: replace selected cancelled word with ${replacement}`, { skip: skip() }, async () => {
+    const pg = await inlineEditor('guided');
+    await cancelDate(pg);
+    await inlineKey(pg, 'Shift+Home');
+    assert.equal(await pg.evaluate(() => getSelection().toString()), '@date');
+    await pg.keyboard.insertText(replacement);
+    await expectBuilder(pg, replacement[0], 0, 2, replacement.slice(1));
+  });
+}
+
+test('inline keyboard: same point ID in a new document does not inherit cancellation', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg);
+  await adoptInlineCopy(pg, '');
+  await pg.keyboard.type('@');
+  await expectBuilder(pg, '@', 0, 2);
+});
+
+test('inline keyboard: snapshot undo returns to a literal word, not a trapped offset', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg);
+  await inlineKey(pg, 'Enter');
+  assert.equal(await pg.evaluate(() => undoStack.at(-1).kind), 'snapshot');
+  await inlineKey(pg, 'Control+z');
+  assert.deepEqual(await inlineHistory(pg), [['@date', 'Other'], 1, 1]);
+  assert.deepEqual(await inlineCaret(pg), [0, '@date', 5, true]);
+  await inlineKey(pg, 'Shift+Home');
+  await pg.keyboard.type('@');
+  await expectBuilder(pg, '@', 0, 2);
+});
+
+test('inline keyboard: literal continuation then a fresh word', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg, 'dat');
+  await inlineKey(pg, 'e'); // Still a matching command, unlike a suffix with no matches.
+  assert.deepEqual(await inlineCaret(pg), [0, '@date', 5, true]);
+  await pg.keyboard.type(' @d');
+  await expectBuilder(pg, '@', 6, 2, 'd');
+});
+
+test('inline keyboard: slash in prose stays literal and forced insert still opens', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided', 'Buy |', 'para');
+  await pg.keyboard.type('/todo');
+  await settle(pg);
+  assert.deepEqual(await inlineCaret(pg), [0, 'Buy /todo', 9, true]);
+  await pg.evaluate(() => {
+    const button = document.getElementById('eb-insert');
+    for (const type of ['pointerdown', 'pointerup'])
+      button.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true }));
+  });
+  await expectBuilder(pg, '@', 10, 1);
+});
+
+test('inline keyboard: composition waits for the committed trigger after undo', { skip: skip() }, async () => {
+  const pg = await inlineEditor('guided');
+  await cancelDate(pg);
+  await inlineKey(pg, 'Control+z');
+  const cdp = await pg.context().newCDPSession(pg);
+  await cdp.send('Input.imeSetComposition', { text: '@', selectionStart: 1, selectionEnd: 1 });
+  await settle(pg);
+  assert.deepEqual(await inlineCaret(pg), [0, '@', 1, true]);
+  await cdp.send('Input.insertText', { text: '@' });
+  await expectBuilder(pg, '@', 0, 2);
+});
+
 // Typed on after every way out, because the next letter is what shows where the caret really is.
 // `|` marks the caret; what was typed must read as if the command window had never opened.
 const cancelKeepsPlace = async (pg, phone) => {
