@@ -215,7 +215,7 @@ function openInsertDialog(opts) {
   // and global Escape are literally the same function rather than three copies that can drift.
   const cancel = _shell.close;
   if (isNested) {
-    dialogSession.formReady(okBtn);
+    dialogSession.formReady(okBtn, submit);
     // Nested in builder: builder manages its own scrim and focus; no global dialog state
   } else {
     validate();   // the rest of the non-nested setup (cancel, focus, aria, scrim) is the shell's

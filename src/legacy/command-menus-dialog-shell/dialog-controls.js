@@ -7,7 +7,7 @@ const ioCard = document.getElementById('io-card');
 // The one owner of the card's lifecycle: how it cancels, where focus goes back, the backdrop and the form in it.
 const dialogSession = (() => {
   let onCancel = null, returnTo = null;
-  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok }
+  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok, submit }
   const isOpen = () => ioBack.classList.contains('on');
   return {
     isOpen,
@@ -24,7 +24,7 @@ const dialogSession = (() => {
     close() { const ret = returnTo; onCancel = returnTo = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
     get form() { return form; },
     openForm(f) { form = Object.freeze(f); },
-    formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
+    formReady(ok, submit) { form = Object.freeze({ ...form, ok, submit }); },
     closeForm() { form = null; },
   };
 })();

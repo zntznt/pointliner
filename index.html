@@ -2247,7 +2247,7 @@ mark{background:var(--hl);color:inherit;border-radius:var(--r-xs);padding:0 1px}
 #io-card [aria-invalid="true"]{border-color:var(--bad)}
 .io-refusal{margin-top:4px;color:var(--bad);font-size:var(--fs-sm);line-height:1.4;overflow-wrap:anywhere}
 .builder-pane .io-refusal{scroll-margin:64px 0 80px}/* the pane's own foot covers its bottom edge */
-.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 5px);margin:0;padding-top:5px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
+.io-foot>.io-refusal-general{position:absolute;inset:auto 0 calc(100% - 5px);margin:0;scroll-margin:0;padding-top:5px;padding-inline:inherit;background:var(--hbg);border-top:1px solid var(--bdr);line-height:16px}/* fills the 16px gap over the sticky foot, so the buttons never move */
 .guide-no-results{color:var(--muted);font-size:var(--fs-sm);padding:16px 12px;text-align:center}
 /* Shortcuts page: five sections on one scrollable page, each under an eyebrow heading (the
    .guide-nav-group recipe) with the .sc-row grid beneath. .active is the section the clicked
@@ -18725,6 +18725,7 @@ function refuseDialogSave(input, why) {
     ioCard.querySelector('.io-refusal-general')?.remove();
     note.classList.add('io-refusal-general');
     if (foot) foot.prepend(note); else ioCard.appendChild(note);
+    if (foot?.nextElementSibling) note.scrollIntoView({ block: 'nearest' });   // guide text below can scroll this foot away
   }
   return false;
 }
@@ -28122,7 +28123,7 @@ const ioCard = document.getElementById('io-card');
 // The one owner of the card's lifecycle: how it cancels, where focus goes back, the backdrop and the form in it.
 const dialogSession = (() => {
   let onCancel = null, returnTo = null;
-  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok }
+  let form = null;   // the form open inside All commands, a child of the window: { pane, cmd, trigger, cancel, ok, submit }
   const isOpen = () => ioBack.classList.contains('on');
   return {
     isOpen,
@@ -28139,7 +28140,7 @@ const dialogSession = (() => {
     close() { const ret = returnTo; onCancel = returnTo = form = null; ioBack.classList.remove('on'); return ret; },   // for closeIo alone
     get form() { return form; },
     openForm(f) { form = Object.freeze(f); },
-    formReady(ok) { form = Object.freeze({ ...form, ok }); },   // its Insert button, once drawn
+    formReady(ok, submit) { form = Object.freeze({ ...form, ok, submit }); },
     closeForm() { form = null; },
   };
 })();
@@ -28717,7 +28718,7 @@ function openInsertDialog(opts) {
   // and global Escape are literally the same function rather than three copies that can drift.
   const cancel = _shell.close;
   if (isNested) {
-    dialogSession.formReady(okBtn);
+    dialogSession.formReady(okBtn, submit);
     // Nested in builder: builder manages its own scrim and focus; no global dialog state
   } else {
     validate();   // the rest of the non-nested setup (cancel, focus, aria, scrim) is the shell's
@@ -35110,9 +35111,9 @@ function openMathDialog({ title, submitLabel, expr = '', existing = null, node =
       { key: 'time', type: 'checkbox', label: 'Show as hours and minutes (h:mm)', value: fmt ? !!fmt.time : inherits,
         hint: 'Reads a number of hours as a duration: 2.0833 shows as 2:05. Type durations as 1:15 in a property and they total as hours.' },
     ],
+    validationField: 'expr',
     // Save accepts what typing {= …} promotes (makeBraceArtifact's scope: doc-wide vars + props), so a
     // formula ahead of its declaration saves and then reads "declared later", as the typed one does.
-    validationField: 'expr',
     validate: v => { const vars = saveScope(); return evalMath(expandAggExpr(v.expr, node, vars), vars) !== null; },
     onSubmit: v => {
       const vars = saveScope();
@@ -50069,8 +50070,15 @@ function openBuilder(origin) {
     }
     if (route === 'dialog') {
       if (!builderState?.content || !nodeById(builderState.nodeId)) { closeBuilder(); return; }
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); return; }
-      if (dialogSession.form) { pane.querySelector('input, textarea, .tpl-pick')?.focus(); return; }
+      const form = dialogSession.form;
+      if (form) {
+        // Header Insert can still be pressed when the footer is disabled.
+        // Use the field's validation path, never a stale or detached form.
+        if (form.cmd !== cmd || form.pane !== pane) return;
+        if (!form.ok) pane.querySelector('input, textarea, .tpl-pick')?.focus();
+        else if (form.ok.isConnected && form.ok.closest('.builder-pane') === pane) form.submit();
+        return;
+      }
       showNestedDialog(cmd, pane);
       return;
     }
@@ -50153,8 +50161,7 @@ function openBuilder(origin) {
       // keep its native activation. (#1464)
       if (e.target.closest && e.target.closest('button, .guide-entry-title')) return;   // a topic title: nothing to insert
       e.preventDefault();
-      if (dialogSession.form?.ok?.disabled === false) { dialogSession.form.ok.click(); }
-      else if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
+      if (pane.querySelector('.builder-form-submit')) { builderFormApply(_builderFormCmd, pane); }
       else applyBuilder();
     } else if (e.key === 'Escape') {
       e.stopPropagation();

@@ -30,6 +30,7 @@ function refuseDialogSave(input, why) {
     ioCard.querySelector('.io-refusal-general')?.remove();
     note.classList.add('io-refusal-general');
     if (foot) foot.prepend(note); else ioCard.appendChild(note);
+    if (foot?.nextElementSibling) note.scrollIntoView({ block: 'nearest' });   // guide text below can scroll this foot away
   }
   return false;
 }
