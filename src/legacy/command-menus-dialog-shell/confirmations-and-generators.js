@@ -11,9 +11,7 @@
 //  (2) registerIoPending + a childList observer — a promise-backed dialog that IS
 //      torn down by another opener settles with its non-destructive dismissal default
 //      instead of never, so no awaiting flow can wedge.
-//  (3) every promise dialog's finish() is idempotent and removes its own ioBack
-//      keydown listener on ANY teardown, so a superseded dialog's stale listener can
-//      never act on (or close) the next dialog.
+//  (3) The shell owns Escape and Enter. Only the current live choice gets its Enter callback.
 function ioCardBusy() { return dialogSession.isOpen(); }
 let _bgDialogChain = Promise.resolve();   // background dialogs are strictly serialized
 function withBgDialog(open) {
@@ -24,9 +22,7 @@ function withBgDialog(open) {
   _bgDialogChain = run.then(() => {}, () => {});   // keep the queue alive whatever open() does
   return run;
 }
-// The one live promise-backed dialog: { owner, alive(), dismiss() }. dismiss() is that
-// dialog's own finish(default, superseded=true) — idempotent, removes its listener, and
-// does NOT touch the card (it already belongs to whoever tore it down).
+// Supersession resolves the old promise without touching its replacement.
 let _ioPending = null;
 function registerIoPending(rec) {
   const prev = _ioPending;
@@ -55,27 +51,18 @@ function openConfirmDialog({ title = 'Are you sure?', message, confirmLabel = 'O
     const okBtn     = document.createElement('button'); okBtn.className = 'io-btn danger'; okBtn.textContent = confirmLabel;
     foot.append(cancelBtn, okBtn); ioCard.appendChild(foot);
 
-    // #844: finish is idempotent and ALWAYS detaches this dialog's keydown listener, so a
-    // later dialog's Escape never runs a stale handler. When superseded by another opener, it resolves WITHOUT
-    // touching the card — the card already belongs to the new dialog.
     let done = false;
     function finish(result, superseded) {
       if (done) return; done = true;
       if (_ioPending && _ioPending.owner === finish) _ioPending = null;
-      ioBack.removeEventListener('keydown', onKey);
       if (!superseded) closeIo();
       resolve(result);
     }
     cancelBtn.addEventListener('click', () => finish(false));
     okBtn.addEventListener('click',     () => finish(true));
 
-    // Keyboard: Escape = cancel, Enter = confirm
-    function onKey(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); }
-      if (e.key === 'Enter')  { e.preventDefault(); e.stopPropagation(); finish(document.activeElement === okBtn); }  // UX audit: Enter on Cancel must NOT confirm
-    }
-    ioBack.addEventListener('keydown', onKey);
-    registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish(false, true) });   // #844
+    registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish(false, true),
+      enter: () => finish(document.activeElement === okBtn) });   // #844
 
     dialogSession.open(() => finish(false));
     ioCard.setAttribute('aria-label', title);

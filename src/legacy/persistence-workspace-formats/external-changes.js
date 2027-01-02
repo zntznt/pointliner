@@ -120,25 +120,19 @@ function openReconcileDialog(name, cleanTwoTab) {
       'overwrites the file. No copy of the disk version is kept.');
     ioCard.appendChild(foot);
 
-    let done = false;   // #844: idempotent finish; a stale/superseded listener can never act
+    let done = false;
     function finish(result, superseded) {
       if (done) return; done = true;
       if (_ioPending && _ioPending.owner === finish) _ioPending = null;
-      ioBack.removeEventListener('keydown', onKey);
       if (!superseded) closeIo();
       resolve(result);
     }
 
-    function onKey(e) {
-      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish('later'); }
-      else if (e.key === 'Enter') {
-        e.preventDefault(); e.stopPropagation();
+    registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish('later', true),
+      enter: () => {
         const a = document.activeElement;
         finish(a === theirsBtn ? 'theirs' : a === copyBtn ? 'copy' : a === mineBtn ? 'mine' : 'later');
-      }
-    }
-    ioBack.addEventListener('keydown', onKey);
-    registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish('later', true) });   // #844
+      } });
 
     dialogSession.open(() => finish('later'));   // #845: Escape / backdrop → decide later, change NOTHING (never the destructive overwrite)
     ioCard.setAttribute('aria-label', 'This document changed on disk');

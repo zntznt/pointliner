@@ -10985,9 +10985,8 @@ function recordKeyCaptures() {
   };
 }
 
-for (const reverse of [false, true]) {
-  const order = reverse ? 'reversed' : 'normal';
-  test(`key routing: one Escape behind Guide over Graph (${order} capture)`, { skip: skip() }, async () => {
+test('key routing: one Escape behind Guide over Graph in both capture orders', { skip: skip() }, async () => {
+  for (const reverse of [false, true]) {
     const pg = await fresh(APP, recordKeyCaptures);
     assert.ok(await pg.evaluate(r => finishKeyCapture(r), reverse) >= 2, 'competing captures registered');
     await behindWindow(pg, 'openGraph()');
@@ -11009,9 +11008,12 @@ for (const reverse of [false, true]) {
     assert.deepEqual(await layers(), ['graph-back']);
     assert.equal(await outlineNow(pg), before);
     assert.deepEqual(pageErrors, []);
-  });
+    await pg.close();
+  }
+});
 
-  test(`key routing: synthetic stopped key releases the requested point (${order} capture)`, { skip: skip() }, async () => {
+test('key routing: synthetic stopped key releases the requested point in both capture orders', { skip: skip() }, async () => {
+  for (const reverse of [false, true]) {
     const pg = await fresh(APP, recordKeyCaptures);
     assert.ok(await pg.evaluate(r => finishKeyCapture(r), reverse) >= 2);
     await behindWindow(pg, null, { focus: null });
@@ -11032,8 +11034,54 @@ for (const reverse of [false, true]) {
     const result = await pg.evaluate(() => [root.children.map(n => n.text), undoStack.length, redoStack.length]);
     assert.deepEqual([borrowed, ...result], [null, ['One', 'Two!', 'Two!', 'Three', 'Four'], 2, 0]);
     assert.deepEqual(pageErrors, []);
+    await pg.close();
+  }
+});
+
+test('key routing: dialog choices ignore composing and claimed keys until one real Escape', { skip: skip() }, async () => {
+  const pg = await fresh();
+  for (const [kind, cancel] of [['confirm', false], ['duplicate', null], ['disk', 'later']]) {
+    const consumed = await pg.evaluate(kind => {
+      window.answers = [];
+      const open = kind === 'confirm' ? openConfirmDialog({ message: 'Delete?' }) :
+        kind === 'duplicate' ? openDupDocIdDialog(['a.opml', 'b.opml']) : openReconcileDialog('a.opml', false);
+      open.then(result => answers.push(result));
+      const choice = ioCard.querySelector('.io-foot .danger') || document.activeElement;
+      choice.focus();
+      const results = [];
+      for (const key of ['Escape', 'Enter']) {
+        for (const init of [{ isComposing: true }, { keyCode: 229 }, { claimed: true }]) {
+          const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+          if (init.claimed) e.preventDefault();
+          choice.dispatchEvent(e);
+          if (e.defaultPrevented !== !!init.claimed || !ioBack.classList.contains('on') || document.activeElement !== choice) results.push([key, init]);
+        }
+      }
+      return results;
+    }, kind);
+    assert.deepEqual(consumed, [], kind);
+    await pg.keyboard.press('Escape');
+    assert.deepEqual(await pg.evaluate(() => [answers, ioBack.classList.contains('on')]), [[cancel], false]);
+  }
+  assert.deepEqual(pageErrors, []);
+});
+
+test('key routing: reopening a choice dialog preserves its safe Enter default', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await pg.evaluate(() => {
+    window.answers = [];
+    openConfirmDialog({ message: 'First' }).then(v => answers.push(v));
+    openReconcileDialog('new.opml', false).then(v => answers.push(v));
   });
-}
+  await settle(pg);
+  assert.deepEqual(await pg.evaluate(() => answers), [false]);
+  await pg.keyboard.press('Enter');
+  assert.deepEqual(await pg.evaluate(() => answers), [false, 'copy']);
+  await pg.evaluate(() => { openConfirmDialog({ message: 'Again' }).then(v => answers.push(v)); });
+  await pg.keyboard.press('Enter');
+  assert.deepEqual(await pg.evaluate(() => answers), [false, 'copy', false]);
+  assert.deepEqual(pageErrors, []);
+});
 
 test('key routing: keyboard menu hands off to Search without lending its point to the next command', { skip: skip() }, async () => {
   const pg = await fresh();
@@ -11085,6 +11133,24 @@ test('key routing: a focused menu leaves composition, initial IME and claimed Es
   assert.deepEqual(pageErrors, []);
 });
 
+test('key routing: a held arrow advances one item per event and never moves the outline', { skip: skip() }, async () => {
+  const pg = await fresh();
+  await behindWindow(pg, null, { focus: null });
+  const before = await outlineNow(pg);
+  await pg.locator('.bullet').first().focus();
+  await pg.keyboard.press('Enter');
+  await waitFn(pg, () => bpop.contains(document.activeElement));
+  const index = () => pg.evaluate(() => [...bpop.querySelectorAll('.bpop-type, .cmd-item')].indexOf(document.activeElement));
+  assert.equal(await index(), 0);
+  await pg.keyboard.down('ArrowDown');
+  assert.equal(await index(), 1);
+  await pg.keyboard.down('ArrowDown');
+  assert.equal(await index(), 2);
+  await pg.keyboard.up('ArrowDown');
+  assert.equal(await outlineNow(pg), before);
+  assert.deepEqual(pageErrors, []);
+});
+
 test('key routing: a claimed Escape behind a dialog cannot dismiss it', { skip: skip() }, async () => {
   const pg = await fresh();
   await behindWindow(pg, 'openGuide()');
@@ -11099,39 +11165,42 @@ test('key routing: a claimed Escape behind a dialog cannot dismiss it', { skip: 
   assert.deepEqual(pageErrors, []);
 });
 
-for (const [surface, chord] of [['Search', 'Control+f'], ['All commands', 'Control+k']]) {
-  test(`key routing: ${surface} Escape returns immediate and deferred typing to the same caret`, { skip: skip() }, async () => {
-    const pg = await fresh();
-    await behindWindow(pg, null, { focus: null });
-    await pg.evaluate(() => focusNodeAtOffset(root.children[2].id, 2));
-    await settle(pg);
-    const caret = () => pg.evaluate(() => {
-      const a = document.activeElement;
-      return [a.dataset.id === root.children[2].id, a.matches('.node-content') && getCaretOffset(a),
-        getSelection().isCollapsed, root.children[2].text];
-    });
-    assert.deepEqual(await caret(), [true, 2, true, 'Three']);
-    await pg.keyboard.press(chord);
-    await settle(pg);
-    assert.equal(await pg.evaluate(() => ioCard.contains(document.activeElement) ? 'All commands' :
-      document.activeElement.id === 'search-box' ? 'Search' : null), surface);
-    // Hold the next paint to exercise the input gap deterministically.
-    await pg.evaluate(() => {
-      const frame = window.requestAnimationFrame, queue = [];
-      window.requestAnimationFrame = cb => queue.push(cb);
-      window.releasePaint = () => { window.requestAnimationFrame = frame; queue.forEach(cb => frame(cb)); };
-    });
-    await pg.keyboard.press('Escape');
-    await pg.keyboard.type('x');
-    await pg.evaluate(() => releasePaint());
-    await settle(pg);
-    assert.deepEqual(await caret(), [true, 3, true, 'Thxree']);
-    await pg.keyboard.type('y');
-    await settle(pg);
-    assert.deepEqual(await caret(), [true, 4, true, 'Thxyree']);
-    assert.deepEqual(pageErrors, []);
+async function checkImmediateReturn(surface, chord) {
+  const pg = await fresh();
+  await behindWindow(pg, null, { focus: null });
+  await pg.evaluate(() => focusNodeAtOffset(root.children[2].id, 2));
+  await settle(pg);
+  const caret = () => pg.evaluate(() => {
+    const a = document.activeElement;
+    return [a.dataset.id === root.children[2].id, a.matches('.node-content') && getCaretOffset(a),
+      getSelection().isCollapsed, root.children[2].text];
   });
+  assert.deepEqual(await caret(), [true, 2, true, 'Three']);
+  await pg.keyboard.press(chord);
+  await settle(pg);
+  assert.equal(await pg.evaluate(() => ioCard.contains(document.activeElement) ? 'All commands' :
+    document.activeElement.id === 'search-box' ? 'Search' : null), surface);
+  // Hold the next paint to exercise the input gap deterministically.
+  await pg.evaluate(() => {
+    const frame = window.requestAnimationFrame, queue = [];
+    window.requestAnimationFrame = cb => queue.push(cb);
+    window.releasePaint = () => { window.requestAnimationFrame = frame; queue.forEach(cb => frame(cb)); };
+  });
+  await pg.keyboard.press('Escape');
+  await pg.keyboard.type('x');
+  await pg.evaluate(() => releasePaint());
+  await settle(pg);
+  assert.deepEqual(await caret(), [true, 3, true, 'Thxree']);
+  await pg.keyboard.type('y');
+  await settle(pg);
+  assert.deepEqual(await caret(), [true, 4, true, 'Thxyree']);
+  assert.deepEqual(pageErrors, []);
 }
+
+test('key routing: Search Escape returns immediate and deferred typing to the same caret', { skip: skip() },
+  () => checkImmediateReturn('Search', 'Control+f'));
+test('key routing: All commands Escape returns immediate and deferred typing to the same caret', { skip: skip() },
+  () => checkImmediateReturn('All commands', 'Control+k'));
 
 test('key routing: Shift+F6 without a dock stays native', { skip: skip() }, async () => {
   const pg = await fresh();

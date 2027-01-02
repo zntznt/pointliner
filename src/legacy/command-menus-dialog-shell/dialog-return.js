@@ -85,6 +85,11 @@ ioBack.addEventListener('mousedown', e => {
 // Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
   if (e.defaultPrevented || isImeKey(e)) return;
+  if (e.key === 'Enter' && _ioPending?.enter && _ioPending.alive()) {
+    e.preventDefault(); e.stopPropagation();
+    _ioPending.enter();
+    return;
+  }
   if (e.key === 'Escape') {
     if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;

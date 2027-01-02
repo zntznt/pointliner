@@ -13,11 +13,10 @@ function openDupDocIdDialog(names) {
     ioCard.appendChild(msg);
 
     const foot = document.createElement('div'); foot.className = 'io-foot io-foot-stack';
-    let done = false;   // #844: idempotent finish; a stale/superseded listener can never act
+    let done = false;
     function finish(result, superseded) {
       if (done) return; done = true;
       if (_ioPending && _ioPending.owner === finish) _ioPending = null;
-      ioBack.removeEventListener('keydown', onKey);
       if (!superseded) closeIo();
       resolve(result);
     }
@@ -32,8 +31,6 @@ function openDupDocIdDialog(names) {
     foot.append(later);
     ioCard.appendChild(foot);
 
-    function onKey(e) { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(null); } }
-    ioBack.addEventListener('keydown', onKey);
     registerIoPending({ owner: finish, alive: () => ioCard.contains(foot), dismiss: () => finish(null, true) });   // #844
     dialogSession.open(() => finish(null));   // Escape / backdrop → defer, change nothing (non-destructive default)
     ioCard.setAttribute('aria-label', 'Two files share one identity');
