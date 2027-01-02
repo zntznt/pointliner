@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Mobile edit toolbar · PR #2093](execution/mobile-edit-toolbar.md), #2092.
+
 - [Key routing · PR #2091](execution/key-routing.md), #1836.
 
 - [Search actions · PR #2090](execution/search-actions.md), #2089.
