@@ -70,7 +70,7 @@ function buildDatePicker(opts) {
   function pick(ep) { sel = ep; view = ep; focusEp = ep; renderGrid(); onPick(ep); }
 
   grid.addEventListener('mousedown', e => { const cell = e.target.closest('.cal-day'); if (!cell) return; e.preventDefault(); pick(+cell.dataset.ep); });
-  grid.addEventListener('keydown', e => {
+  onDialogCommandKey(grid, e => {
     const cur = focusEp; let nx = null;   // #527: a row is one week of THIS calendar (cols = 7 under Gregorian)
     if (e.key === 'ArrowRight') nx = cur + 1;
     else if (e.key === 'ArrowLeft') nx = cur - 1;
@@ -87,8 +87,8 @@ function buildDatePicker(opts) {
   });
   prev.addEventListener('mousedown', e => { e.preventDefault(); navMonth(-1); });
   next.addEventListener('mousedown', e => { e.preventDefault(); navMonth(1); });
-  prev.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navMonth(-1); } });
-  next.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navMonth(1); } });
+  onDialogCommandKey(prev, e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navMonth(-1); } });
+  onDialogCommandKey(next, e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); navMonth(1); } });
 
   renderGrid();
   return {
@@ -126,6 +126,6 @@ function attachDateCalendar(input, host, isDate, onPicked) {
   // Checking synchronously would close the calendar mid-navigation; on the next
   // tick focus is back inside the host, so only a genuine focus-leave closes it.
   host.addEventListener('focusout', () => { setTimeout(() => { if (!host.contains(document.activeElement)) host.classList.remove('cal-open'); }, 0); });
-  input.addEventListener('keydown', e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); show(); } });
+  onDialogCommandKey(input, e => { if (e.key === 'ArrowDown' && isDate()) { e.preventDefault(); show(); } });
   return { refresh: open, sync, show };
 }
