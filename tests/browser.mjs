@@ -11012,6 +11012,32 @@ test('key routing: one Escape behind Guide over Graph in both capture orders', {
   }
 });
 
+test('key routing: a requested popup cannot take Escape from a nested form in either capture order', { skip: skip() }, async () => {
+  for (const reverse of [false, true]) {
+    const pg = await fresh(APP, recordKeyCaptures);
+    assert.ok(await pg.evaluate(r => finishKeyCapture(r), reverse) >= 2);
+    await behindWindow(pg, WINDOWS['All commands'], { focus: '.builder-search' });
+    await pg.keyboard.type('Meter'); await settle(pg);
+    await pg.keyboard.press('Enter'); await settle(pg);
+    await pg.locator('.builder-pane .builder-field-input').first().fill('4');
+    const before = await outlineNow(pg);
+    // Inject a background popup and lost focus, not a claim that the overlay allows a click through.
+    assert.equal(await pg.evaluate(() => {
+      document.activeElement.blur();
+      document.querySelector('.bullet').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+      return document.activeElement === document.body && menuPointId() === root.children[0].id;
+    }), true);
+    await pg.keyboard.press('Escape'); await settle(pg);
+    assert.deepEqual(await pg.evaluate(() => [
+      ioBack.classList.contains('on'), !!ioCard.querySelector('.builder-field-input'),
+      ioCard.contains(document.activeElement), menuPointId()
+    ]), [true, false, true, null]);
+    assert.equal(await outlineNow(pg), before);
+    assert.deepEqual(pageErrors, []);
+    await pg.close();
+  }
+});
+
 test('key routing: synthetic stopped key releases the requested point in both capture orders', { skip: skip() }, async () => {
   for (const reverse of [false, true]) {
     const pg = await fresh(APP, recordKeyCaptures);
