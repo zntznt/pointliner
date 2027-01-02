@@ -101,12 +101,12 @@ function renderSearchProblems(terms) {
   return problems;
 }
 
-function leaveSearch() {
+function leaveSearch(options) {
   const sb = document.getElementById('search-box');
   sb.value = '';
   applySearch('');
   sb.blur();
-  restoreChromeReturn(); // back to exactly where the caret stood before the excursion
+  restoreChromeReturn(null, options);
 }
 
 document.getElementById('search-box').addEventListener('input', function() {
@@ -128,11 +128,24 @@ document.getElementById('search-clear').addEventListener('click', () => {
   applySearch('');
   sb.focus();
 });
-document.getElementById('search-box').addEventListener('focus', () => {
-  armChromeReturn();
-  renderSavedSearches();   // refresh after doc loads/switches — cheap, n is small
-  renderWorkspaceSearchResults(document.getElementById('search-box').value.trim());  // WS-2: re-show cross-doc hits for an active query
-});
+// WebKit can clear the editor selection on blur. Arm once, before moving focus.
+{
+  const field = document.getElementById('search-box');
+  let requesting = false;
+  const enterSearch = e => {
+    if (requesting) return;
+    if (document.activeElement !== field || e.type === 'focus') armChromeReturn();
+    if (e.type === 'searchrequest') {
+      requesting = true;
+      try { field.focus(); field.select(); }
+      finally { requesting = false; }
+    }
+    renderSavedSearches();
+    renderWorkspaceSearchResults(field.value.trim());
+  };
+  field.addEventListener('focus', enterSearch);
+  field.addEventListener('searchrequest', enterSearch);
+}
 
 // ── saved searches wiring ──
 // The star toggles the current query in root.savedSearches (the bookmark model:
@@ -473,7 +486,7 @@ function chipAriaLabel(label) {
 document.getElementById('search-box').addEventListener('keydown', e => {
   if (isImeKey(e)) { e.stopPropagation(); return; }
   if (e.key === 'Escape') {
-    leaveSearch();
+    leaveSearch({ mountNow: true }); // The next key can arrive before paint.
   } else if (e.key === 'ArrowDown') {
     e.preventDefault();
     const q = e.currentTarget.value.trim();

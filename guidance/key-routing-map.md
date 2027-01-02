@@ -1,0 +1,128 @@
+# Who gets the next key?
+
+Current routing for [#1836](plans/key-routing.md). Follow one
+`keydown` down the original path and back up. **M** = Ctrl or Cmd. **Guarded**
+means skip prevented events, composition and initial keyCode 229 (`commandKey`
+or equivalent). This is not a universal local guard. Repeat produces another
+event; redispatched Escape is a new event but **not** a second gesture.
+
+## Capture, before the target
+
+The first four rows are document listeners in manifest order, not priority order.
+
+| Owner | Role and limit |
+| --- | --- |
+| `caret-restore.js` | **Repair**: drain `rightWord` once before typing or its timer. Recheck editing, text and selection; don't replace an already correct word or drag. No command or cancellation. |
+| `point-selection.js` | **Observer**: remove pointer modality even for a consumed key. No focus move. |
+| `docked-panel-focus.js` | **Window claim**: first open File menu → IO → Graph → Timeline. Intercept an unclaimed, non-composing outline or point-menu target, but only non-IME Tab/Escape on body. Prevent and stop. Escape dispatches bubbling, cancelable Escape to builder pane, modal or root; otherwise recover a visible builder field, Guide search, non-header stop or first stop. Both Tab directions recover inward. Initial 229 behind a window recovers focus without Escape. |
+| `shortcuts-and-print.js` | **Popup cleanup or claim**: `popupKey` ignores modifier/lock keys in its list. Outside unrequested hover, cancel pending show and hide even before the command guard; never borrow hover. Otherwise guarded. Inside by **active focus**, pass to menu. Outside keyboard menu, pass except requested Escape. Outside requested pointer popup, Escape or pill Enter/Space dismisses only (prevent + stop), other keys lend the requested point to this event and immediately hide the menu. Never claim dismissal over `keyIsForWindow`. |
+| `#outline` → `selTbKey` | **Toolbar claim**, guarded: Alt+F10 alone enters visible formatting items without moving the caret. Unmodified arrows/Home/End rove, Enter/Space runs one item, Escape exits; prevent + stop. Other keys/modifiers exit and pass through. |
+
+## Target and local bubbling
+
+These claims precede document shortcuts. Preventing cancels native behavior and
+signals consumption to guarded ancestors. Stopping alone leaves native behavior
+intact but skips ancestor cleanup. Returning alone does neither.
+
+| Path | Owner, exit and fallback |
+| --- | --- |
+| Bullet / `#bpop` | Bullet Enter/Space or Menu/Shift+F10 opens keyboard mode. Arrows, Home/End and (Shift+)Tab stay among types, commands and todo chips. Enter/Space sends one mousedown; Escape prevents, stops and restores by id. Deferred action return must not steal a dialog or replacement picker's focus. Yield claimed and IME keys. Focus transfer retires a keyboard menu. Empty list passes. |
+| File menu / Guide / builder | Menu traps Tab, roves and activates locally; Escape stops, clears a focused query first, otherwise closes to caret. Guide topics/nav/pane/search stop Escape and close. Menu and Guide search stop IME. Builder search/nav/pane route Tab between regions; preserve inner field traversal, Left in inputs/selects and native button Enter. Pane Escape stops and steps back from form to builder search before closing the builder. |
+| IO / Graph / Timeline | Guarded `ioBack` wraps Tab at visible boundaries and cancels the live session on Escape (builder card steps back). Field, date/tree picker, notes, properties and dialog controls get first refusal. Only the mounted pending choice can opt into Enter. Duplicate identity uses native buttons. Graph/Timeline trap Tab and Escape separately from item roving and activation. Keep the original window path even if a local action closes it. |
+| Search | Saved/example chips activate locally; saved delete checks live query identity. Chip Escape prevents and focuses box. Box stops IME; Down prevents and mounts a matching row if available. Escape clears, blurs and restores chrome return **without preventing**: retain original `search-box` exclusion in `outlineEscape`, not just a live focus test. |
+| Capture / journal / chronicle | Inputs stop IME and ordinary edits. Enter commits per strip; Escape prevents and stops, leaves management first, preserves drafts and avoids a second capture-container close. Return to saved edit/offset, row cursor or toolbar fallback; preserve deferred focus. Capture M+Shift+digit switches slots locally. `stripChordPasses`: Tab, non-Alt M+Shift+I/J and M+Z/Y before typing escape; typed history stays native. |
+| Other chrome | Footnote editor Escape stops and returns to reference before panel exit. Palette Escape is guarded against windows and returns to roll button; column panel hides; agenda returns to its door. Selection bar, document tabs, toolbar, panel links, calendar and view controls own local roving/activation, not background row movement. |
+| Point / base / table | `content-events.js` schedules caret visibility separately. Guarded `onKeyDown` gives Enter/Space to embedded controls before editing; prevent even if repaint drops focus to body. Menu/Shift+F10 and M+Shift+L target this point. Base edit Escape reverts, M+Enter commits rather than zooms. Cell hosts own context menu, cell slash picker, navigation and edits; base wrapper skips cells. |
+| Inline, focus still in point | First open link, slash, brace (including lean), tag or emoji wins Up/Down, Escape hide, Enter/Tab apply. Link Shift+Enter is special, brace F1 helps. Unengaged tag Enter or emoji Enter/Tab hides and falls through. Size grid owns arrows, Enter/Tab and Escape even modified; Home/End pass, `gridDelegates` passes plain/Shift F6 and eligible chords, swallows other input. Otherwise point editing wins; Escape zooms out at offset or blurs, M+Shift+Backspace delegates point deletion. |
+
+## Document bubble: one guarded chain
+
+1. Remaining File Escape, Guide shortcuts (bare ? only outside typing), save/open,
+   builder M+K without Shift/Alt and verbosity precede window exclusion. These
+   exceptions require delivery: leaked outline focus was intercepted in capture.
+   Open window **or original composed path** blocks document commands. M+F selects
+   window search if present; suppress unshifted M+D there. No outline Search fallback.
+2. Outside windows/dialogs, plain/Shift F6 cycles outline ↔ open zoom backlinks,
+   footnotes, backlinks and variables in ring order or reverse. Arm return on
+   entry; consume only success (native with none). Focused panel Escape tries
+   saved caret then subject/title; failure falls through.
+3. Document Escape: Search veto → palette → retained cells outside cell focus →
+   nonediting selection → zoom only at row home. Delete/Backspace/M+C with a
+   range delegates once to `range.handleKey` with the away-from-home flag.
+   Then come panel, capture/inbox, journal, document tab and M+F Search shortcuts.
+4. Point commands outside input/textarea use event loan → `menuPointId` (open and focused or
+   requested for that id) → edit → cursor → anchor, subject to individual edit
+   and selection gates. Keep level shortcuts separate. Typed text owns clipboard;
+   `nativeFieldOwnsHistory` protects text inputs and textareas except fresh strip
+   buffers. Points/cells use document history. Only unconsumed events reach rows.
+5. `outlineOwnsKeys` excludes popup/modal, grids and unrelated surfaces for
+   selection deletion, Tab indentation and vertical movement. Keep bulk state/
+   priority shortcuts separate. Plain Enter requires an unclaimed, nonediting
+   row cursor at body/vlist with no selection; focus at end except bases.
+
+## Ordering contracts
+
+- **Window vs popup.** A covering window wins even if it needs to recover
+  focus. Capture checks both window ownership and cancellation: before window
+  recovery the layer is still present, after recovery the original event has
+  already been claimed. Escape sent to the window is part of the same gesture.
+- **Interrupted propagation.** A requested pointer menu lends its id via a
+  weak event key, not through a still-open popup. A stopped event cannot pass
+  its target to the next key. Clear the loan on a fresh dispatch and in
+  document cleanup. An intentional keyboard handoff can open a replacement.
+- **Transient dialogs.** One shell owns Escape. The promise-backed confirmation
+  and disk-choice flows supply Enter actions, not competing listeners. Check
+  the live footer before invoking either. Replacing the card settles the
+  previous promise without closing the new one.
+- **Focus timing.** Search Escape and cancelling All commands restore the
+  armed caret before the next key. Keep deferred placement when committing
+  an action that can rebuild its row; never replay a stale return into a
+  replacement document. A synthetic held-paint test and a real repeated
+  ArrowDown check complement the settled path.
+- **Retained handlers.** Capture repair and modality have no command to
+  dispatch. Keep target-local IME, picker, toolbar and strip logic ahead of
+  document fallback. A single listener count would not prove that order.
+
+## Runtime controls on 6907f8b2
+
+Two fresh Chromium boots instrumented before page script registration each observed
+the four captures above and one document bubble. No window/body keydown registration
+or property handler. Reopening All commands, Search and the point menu twice, each
+cycle followed by document adoption, added no global keydown listeners.
+The two Escape paths (normal and reversed capture) dismissed Guide once over Graph.
+With a synthetic locally stopped chord, both orders left the previous menu point
+armed for Duplicate. A real keyboard menu followed by Search, Down and set-inbox
+assigned the menu point, not the match. A claimed Escape could dismiss Guide, and
+a composing Escape dismissed the focused menu. Holding paint across Escape showed
+a lost first character in both Search and All commands. These are distinct from
+the delayed controls, where the original caret returned correctly.
+
+## Candidate verification and issue disposition
+
+The same five registrations were observed on the candidate across two boots
+and repeated reopen/adopt cycles. No new document keydown listener is needed. Three temporary choice
+listeners were removed, not replaced with a sixth document listener.
+The routing cases in `tests/browser.mjs` exercise both capture orders, a
+held arrow, a consumed key, local IME ownership, supersession, safe Enter,
+native Shift+F6, and typing immediately after dismissal. Existing #1836,
+inline and search controls remain part of the contract.
+
+Chromium restored the interrupted edit in both settled and immediate
+workflows. Windows WebKit exposed a separate difference: blur can erase the
+selection before Find takes focus. Capture the live caret before transferring
+focus and don't replace it when the same field is selected again. A Chromium
+control that discards the selection during blur reproduced the former jump to
+the end. WebKit passed the original eleven routing cases after that fix;
+the standalone file produced manifest-origin and ResizeObserver diagnostics
+also present on unchanged main. Those diagnostics are not a clean console.
+Hardware keyboard on macOS, native composition and screen readers were not
+tested. Narrow toolbar overlap is tracked separately as UXP-342.
+
+Do not auto-close #1836. The map separates intentional capture, local handling
+and document fallback. Reversing the global capture order checks the tested
+competitors; it does not prove every transient local listener is independent.
+The injected popup under a nested Meter form with lost focus also passed
+in both orders: Escape stepped back to the builder and its cancel action
+retired the background popup. This is an injected stress control, not a
+claim that a user can click through the overlay. Review the full map and
+release evidence on the issue before deciding closure.

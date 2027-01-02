@@ -77,9 +77,10 @@ export function registerWorkspaceCoordinationTests({ test, c, fnBody, _src, host
       const fn = fnBody(_src, name);
       assert.ok(fn.includes('registerIoPending({ owner: finish'), name + ' registers for supersession dismissal');
       assert.ok(fn.includes('if (done) return; done = true;'), name + ' finish is idempotent');
-      assert.ok(fn.includes("ioBack.removeEventListener('keydown', onKey)"),
-        name + ' removes its keydown listener on ANY teardown (no stale listener can act)');
+      assert.ok(!fn.includes("ioBack.addEventListener('keydown'"), name + ' leaves the keyboard to the shell');
+      assert.ok(fn.includes('if (_ioPending && _ioPending.owner === finish) _ioPending = null;'), name + ' releases its own pending choice');
     }
+    assert.ok(_src.includes("if (e.key === 'Enter' && _ioPending?.enter && _ioPending.alive())"), 'only a mounted choice can take Enter');
   });
 
   test('#845 — dismissing the reconcile prompt defers; it never picks the destructive overwrite (src pins)', () => {

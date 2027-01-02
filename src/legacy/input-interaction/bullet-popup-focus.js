@@ -19,6 +19,7 @@ bpop.addEventListener('mousedown', e => { e.preventDefault(); if (e.isTrusted) _
 // Keyboard nav (UXP-14): same §7 menu pattern as the Column panel. Items are the
 // type-switcher buttons + the action rows; Enter/Space fire their mousedown handler.
 bpop.addEventListener('keydown', e => {
+  if (e.defaultPrevented || isImeKey(e)) return;
   const items = [...bpop.querySelectorAll('.bpop-type, .cmd-item, .tp-chip')];   // UXP-56: include the todo-picker chips
   if (!items.length) return;
   const idx = items.indexOf(document.activeElement);
@@ -36,6 +37,11 @@ bpop.addEventListener('keydown', e => {
 });
 // The node id to restore focus to when the popup gives focus back.
 let bpopReturnFocus = null;
+document.addEventListener('focusin', e => {
+  if (bpopReturnFocus == null || !bpop.classList.contains('on') || bpop.contains(e.target)) return;
+  bpopReturnFocus = null;
+  hideBpop();
+}, true);
 // #1411: ONE restore, and it is deliberately NOT inside hideBpop -- an outside-click dismissal must
 // leave the caret wherever the user just clicked. Escape, the to-do picker's APPLY branch and every
 // acting row (#1464) use it, so no menu path drops focus on <body>. Refocus by id, because an apply

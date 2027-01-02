@@ -84,6 +84,7 @@ User-facing copy says **"point"** and **"pill"** (code keeps `node`/`artifact`).
 | Domain | Document | Status |
 |---|---|---|
 | Product identity, scope, "no" list | `guidance/product-identity.md` | Binding |
+| Keyboard ownership and routing | `guidance/key-routing-map.md` | Reference |
 | UX standard (principles, keyboard grammar, syntax inventory) | `guidance/ux-discipline.md` | Binding |
 | UX merge gate (checklist) | `guidance/ux-definition-of-done.md` | Binding |
 | Visual standard (type, color, components) | `guidance/design-language.md` | Binding |

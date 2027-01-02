@@ -145,7 +145,7 @@ function showBulletPopup(nodeId, bulletEl, opts = {}) {
       bpop.style.top = Math.max(8, Math.min(rect.top, usableBottom() - bpop.offsetHeight)) + 'px';
     }
     // Keyboard open: move focus into the menu (first item). Hover open never steals focus.
-    if (opts.keyboard) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
+    if (opts.keyboard && bpopReturnFocus === nodeId && bpop.classList.contains('on')) bpop.querySelector('.bpop-type, .cmd-item')?.focus();
   });
 }
 function scheduleBpopHide() { bpopTimer = setTimeout(hideBpop, 300); }

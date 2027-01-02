@@ -1,5 +1,7 @@
 # Resume a planned change
 
+- [Key routing · PR #2091](execution/key-routing.md), #1836.
+
 - [Search actions · PR #2090](execution/search-actions.md), #2089.
 
 - [Inline keyboard ownership · PR #2088](execution/inline-keyboard.md), #2087.

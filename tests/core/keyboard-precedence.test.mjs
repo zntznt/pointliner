@@ -56,7 +56,7 @@ test('a requested popup is dismissed by Escape, and by Enter or Space only on a 
   const requested = { asked: true, keyboard: false, inside: false };
   for (const [pill, dismissing] of [[false, ['Escape']], [true, ['Escape', 'Enter', ' ']]]) {
     for (const key of keys) {
-      assert.equal(popupKey({ key }, { ...requested, pill }), dismissing.includes(key) ? 'dismiss' : 'after', JSON.stringify({ key, pill }));
+      assert.equal(popupKey({ key }, { ...requested, pill }), dismissing.includes(key) ? 'dismiss' : 'lend', JSON.stringify({ key, pill }));
     }
   }
 });
@@ -69,4 +69,15 @@ test('the size grid yields app commands but not typing or structural keys', () =
   }
   assert.equal(gridDelegates({ key: 'F6' }), true);
   assert.equal(gridDelegates({ key: 's' }), false);
+});
+
+test('window capture and popup capture agree before and after a window claims the key', () => {
+  for (const state of states) {
+    for (const key of [...keys, 'd', 'Control']) {
+      const before = popupKey({ key }, { ...state, windowOwns: true });
+      const after = popupKey({ key, defaultPrevented: true }, state);
+      assert.equal(before, after, JSON.stringify({ state, key }));
+      assert.equal(before, key === 'Control' || state.asked || state.keyboard || state.inside ? 'ignore' : 'hover');
+    }
+  }
 });

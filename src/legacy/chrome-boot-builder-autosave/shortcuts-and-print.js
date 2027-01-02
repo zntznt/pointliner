@@ -2,18 +2,22 @@
 import { commandKey, popupKey } from '../../core/keyboard-precedence.mjs';
 import { outlineEscape } from '../../core/outline-escape.mjs';
 import { nativeFieldOwnsHistory } from '../../core/history-keys.mjs';
-// A requested popup lends its target to one command. Close it after that command,
-// not in a second listener whose registration order decides which point is edited.
-const popupAfterKey = new WeakSet();
+// Local handlers can stop propagation. Lend the point to this event, not the next key.
+const popupTargets = new WeakMap();
 document.addEventListener('keydown', e => {
+  popupTargets.delete(e);
+  const menu = bpop;
   const action = popupKey(e, {
-    asked: !!bpop.dataset.asked, keyboard: bpopReturnFocus != null,
-    inside: bpop.contains(document.activeElement), pill: bpop.dataset.pill === '1'
+    windowOwns: keyIsForWindow(e),
+    asked: !!menu.dataset.asked, keyboard: menu.classList.contains('on') && bpopReturnFocus != null,
+    inside: menu.contains(document.activeElement), pill: menu.dataset.pill === '1'
   });
   if (action === 'ignore') return;
   clearTimeout(bpopShowTimer); bpopDue = 0;
-  if (action === 'after') popupAfterKey.add(e);
-  if (action === 'dismiss' && !keyIsForWindow(e)) {
+  if (action === 'lend') {
+    popupTargets.set(e, menuPointId());
+    hideBpop();
+  } else if (action === 'dismiss') {
     e.preventDefault(); e.stopPropagation();
     hideBpop();
   } else if (action === 'hover') hideBpop();
@@ -21,12 +25,13 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('keydown', e => {
   const ctrl = e.ctrlKey || e.metaKey;
+  const menuTarget = () => popupTargets.get(e) ?? menuPointId();
   try {
     if (!commandKey(e)) return;
     appAndWindowKeys();
   } finally {
     if (e.sizeGridFallback) e.preventDefault(); // unmatched chords must not edit behind the grid
-    if (popupAfterKey.has(e) && bpopReturnFocus == null) hideBpop();
+    popupTargets.delete(e);
   }
 
   function appAndWindowKeys() {
@@ -107,7 +112,7 @@ document.addEventListener('keydown', e => {
     if (ctrl && e.altKey && !e.shiftKey && /^Digit[0-9]$/.test(e.code)) {
       e.preventDefault();
       const d = +e.code.slice(5); const slot = d === 0 ? 10 : d;
-      const id = menuPointId() ?? captureCurrentPointId();
+      const id = menuTarget() ?? captureCurrentPointId();
       if (id) { setInboxSlot(slot, id); flashHint(`Inbox ${slot === 10 ? '0' : slot} set to ` + crumbLabel(nodeById(id))); }
       else flashHint('Select a point first, then set it as an inbox');
       return;
@@ -123,7 +128,7 @@ document.addEventListener('keydown', e => {
     if (e.altKey && !ctrl && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && docLocation.directory && openTabs.length) {
       e.preventDefault(); gotoDocTab(+e.code.slice(5)); return;
     }
-    if (ctrl && e.key==='f') { e.preventDefault(); const sb = document.getElementById('search-box'); sb.focus(); sb.select(); }
+    if (ctrl && e.key==='f') { e.preventDefault(); document.getElementById('search-box').dispatchEvent(new Event('searchrequest')); }
     if (e.defaultPrevented) return;
     pointAndClipboardKeys();
     if (!e.defaultPrevented) outlineKeys(range);
@@ -133,7 +138,7 @@ document.addEventListener('keydown', e => {
     // A field keeps its own keys even if the outline still has a cursor.
     const active = document.activeElement;
     const inTextInput = active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA';
-    const kbdTargetId = () => menuPointId() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
+    const kbdTargetId = () => menuTarget() ?? pointEdit.id ?? pointSelection.cursor ?? pointSelection.anchor;
     if (!inTextInput) {
       // ⌘/Ctrl+. collapse · ⌘/Ctrl+, expand — from the cursor state (the edit-context handler
       // covers the while-editing case).
@@ -220,6 +225,7 @@ document.addEventListener('keydown', e => {
       // A MODAL LAYER owns its own keys while it is up, wherever focus happens to sit: the bullet popup
       // can be open with focus still on <body>, which the containment test below cannot tell apart from
       // the row-cursor state. Layer ROOTS, not one entry per dialog: #io-back is the shared scrim.
+      if (popupTargets.has(e)) return false;
       if (document.getElementById('bpop')?.classList.contains('on')) return false;
       if (document.getElementById('io-back')?.classList.contains('on')) return false;
       if (typeof graphOpen !== 'undefined' && graphOpen) return false;

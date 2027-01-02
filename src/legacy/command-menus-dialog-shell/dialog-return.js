@@ -43,7 +43,7 @@ function returnTwin(el) {
   return sel ? document.querySelector(`.md-table-host[data-id="${CSS.escape(host.dataset.id)}"] ${sel}`) : null;
 }
 // Close the builder window after a nested dialog submits. Clears builder state, ioCard, and the overlay scrim.
-function closeBuilderWindow() {
+function closeBuilderWindow(cancelled = false) {
   builderState = null;
   dialogSession.closeForm();
   _builderFormDrafts = {};
@@ -51,16 +51,8 @@ function closeBuilderWindow() {
   const ic = document.getElementById('io-card');
   if (ic) { ic.classList.remove('builder-open'); ic.innerHTML = ''; ic.removeAttribute('aria-label'); }
   syncBuilderBtn();
-  // Put the caret back where it stood. openBuilder already calls armChromeReturn(), which captures
-  // the node id and caret offset while the caret is still live; without this, closeIo's plain
-  // focus() on the return target re-enters edit with the caret at offset 0, so continuing to type PREPENDS.
-  //
-  // It has to WIN over that plain focus rather than run alongside it: closeIo is synchronous and
-  // restoreChromeReturn defers to a requestAnimationFrame, so both firing means the caret lands at
-  // 0 first and is corrected a frame later — a visible jump, and the wrong answer to anything that
-  // reads the caret in between. Suppress the plain focus when we are restoring. The file menu sets
-  // the same precedent: it restores INSTEAD of focusing, not in addition to.
-  if (restoreChromeReturn()) dialogSession.dropReturn();
+  // Dismissal must land before the next keystroke. Commits may still rebuild the row.
+  if (restoreChromeReturn(null, { mountNow: cancelled })) dialogSession.dropReturn();
   closeIo();
 }
 // A window's card takes a click on a blank part of it (tabindex=-1), and the page keys with it. A list that
@@ -93,6 +85,11 @@ ioBack.addEventListener('mousedown', e => {
 // Routed through the session so every dialog gets Esc-to-close for free.
 ioBack.addEventListener('keydown', e => {
   if (e.defaultPrevented || isImeKey(e)) return;
+  if (e.key === 'Enter' && _ioPending?.enter && _ioPending.alive()) {
+    e.preventDefault(); e.stopPropagation();
+    _ioPending.enter();
+    return;
+  }
   if (e.key === 'Escape') {
     if (dialogSession.isOpen()) { e.preventDefault(); e.target === ioCard && ioCard.classList.contains('builder-open') ? builderStepBack() : dialogSession.cancel(); }
     return;
