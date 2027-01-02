@@ -18419,3 +18419,19 @@ test('phone edit: leaving bar finishes blur', { skip: skip() }, async () => {
   assert.deepEqual(await pg.evaluate(() => [pointEdit.id, editBar.classList.contains('on'), root.children[1].text, undoStack.length]), [null,false,'MiXddle',1]);
   assert.deepEqual(pageErrors, []);
 });
+
+test('#2094 hardware history from a toolbar button restores the editor and leaves Done usable', { skip: skip() }, async () => {
+  const pg = await phoneEditMiddle();
+  await pg.setViewportSize({ width: 390, height: 740 });
+  await settle(pg);
+  await pg.tap('#eb-down'); await settle(pg);
+  for (const [button, key, depth] of [['up', 'z', 0], ['down', 'y', 1]]) {
+    await pg.focus('#eb-' + button); await settle(pg);
+    await pg.keyboard.press('Control+' + key); await settle(pg);
+    assert.deepEqual(await phoneEditState(pg), ['Middle', 2, depth]);
+    assert.equal(await pg.evaluate(() => root.children.findIndex(n => n.text === 'Middle')), 1 + depth);
+  }
+  await pg.tap('#eb-done'); await settle(pg);
+  assert.equal(await pg.locator('#edit-bar').isVisible(), false);
+  assert.deepEqual(pageErrors, []);
+});

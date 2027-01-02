@@ -134,9 +134,7 @@ ebBtn('eb-outdent', () => editBarMove(outdentNode));
 ebBtn('eb-indent',  () => editBarMove(indentNode));
 ebBtn('eb-up',   () => editBarMove(id => moveNode(id, -1)));
 ebBtn('eb-down', () => editBarMove(id => moveNode(id,  1)));
-// ζ: mid-edit undo for touch. Through ebBtn (mousedown+preventDefault) so the tap does not
-// blur-then-exit before undo() runs; undo() flushes the active text edit and applyEntry does a
-// full render/refocus (the same teardown the Ctrl/Cmd+Z path triggers), so this is caret-safe.
+// Keep the editor active until Undo flushes pending text.
 ebBtn('eb-undo', () => undo());
 ebBtn('eb-done', () => {
   const id = editBarTargetId();

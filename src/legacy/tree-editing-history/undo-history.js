@@ -227,10 +227,13 @@ function applyEntry(entry, intoStack, dir) {
     if (node) { ensureRowVisible(entry.nodeId); focusNode(entry.nodeId); }
     if (node?.type === 'base' && flatIndex.get(node.id) != null && !pointSelection.size && !mtSel && isRowCursorHome(document.activeElement, document.body)) moveRowCursor(node.id);   // focusNode never opens a table: show its row
   } else {
+    // Hardware history from a toolbar button belongs to the editor it left.
+    if (pointEdit.id != null && document.activeElement?.closest?.('#edit-bar')) {
+      document.querySelector(`.node-content[data-id="${pointEdit.id}"][data-editing]`)?.focus();
+    }
     const editing = pointEdit.id != null, now = snapshot();
     const here = editing ? pointEdit.id : document.querySelector('.node-cursor')?.dataset.id;   // a place you can see
-    // Structural Undo can rebuild the same editor with identical text.
-    // Only that case can safely reuse the live caret offset.
+    // Reuse the offset only for the same point with identical text.
     const offset = editing && here === entry.at ? caretOffsetIfEditing(here) : null;
     intoStack.push(now);
     const priorText = abandonActiveEdit()?.text;
